@@ -109,8 +109,15 @@ form is the time the page shows.
 - `POST /refresh` and `POST /logout` require a CSRF token: the frontend reads it from
   `GET /api/v1/auth/csrf` and sends it in the `X-XSRF-TOKEN` header.
 - On page load `bootstrapAuth()` handles the `/reset-password` deep link first, then tries
-  a silent refresh when a profile is stored but the access token is missing or about to
-  expire.
+  a silent refresh when the session marker is set but the access token is missing or
+  expired.
+- A stored profile is **not** a session: `activeProfile()` only returns a user while a
+  live, unexpired access token exists, so the UI never offers actions the API will reject.
+- A `401` from any authenticated call triggers one silent refresh and a replay of that
+  call (`refreshAccessToken` opts out to avoid recursion). `startTokenKeepAlive()` refreshes
+  two minutes before expiry so a long-open tab stays usable.
+- Registration does **not** sign you in: it switches to the login panel with the email
+  prefilled and stores no token or profile.
 
 ## Routes
 

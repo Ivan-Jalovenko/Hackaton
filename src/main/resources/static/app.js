@@ -123,8 +123,9 @@ function renderDetail(){
 }
 function goHome(){activeEventId=null;$('detailView').classList.add('hidden');$('authView').classList.add('hidden');$('homeView').classList.remove('hidden');window.scrollTo({top:0,behavior:'smooth'});renderHome()}
 const CREATE_FORM_HTML=$('eventForm').innerHTML;
-function showModal(){
+async function showModal(){
   closeMobileMenu();
+  await ensureOnline();
   if(!activeProfile()){showAuth('login');setNotice('loginNotice','Sign in to create and manage events.','error');return;}
   setRole('admin');
   const form=$('eventForm');form.innerHTML=CREATE_FORM_HTML;form.dataset.mode='create';form.onsubmit=null;
@@ -142,8 +143,9 @@ function parseEventReference(value){
   const tail=raw.replace(/\/+$/,'').split('/').pop()||'';
   return /^\d+$/.test(tail)?tail:'';
 }
-function showJoinModal(){
+async function showJoinModal(){
   closeMobileMenu();
+  await ensureOnline();
   if(!activeProfile()){showAuth('login');setNotice('loginNotice','Sign in to add events to your list.','error');return;}
   const form=$('joinForm');
   form.reset();
@@ -353,6 +355,14 @@ function readProfile() {
 function storeProfile(profile) {
   try { localStorage.setItem(PROFILE_KEY, JSON.stringify(profile)); } catch { /* ignore */ }
 }
+// The refresh cookie is HttpOnly, so a flag records whether this browser ever got one.
+const SESSION_MARKER_KEY = 'gather_session_v1';
+function markSession() {
+  try { localStorage.setItem(SESSION_MARKER_KEY, '1'); } catch { /* ignore */ }
+}
+function hasSessionMarker() {
+  try { return localStorage.getItem(SESSION_MARKER_KEY) === '1'; } catch { return false; }
+}
 function decodeJwtPayload(token) {
   try {
     const segment = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
@@ -360,6 +370,23 @@ function decodeJwtPayload(token) {
     const bytes = Uint8Array.from(atob(padded), character => character.charCodeAt(0));
     return JSON.parse(new TextDecoder().decode(bytes));
   } catch { return null; }
+}
+// A stored name is not a session: only a live access token means the caller is signed in.
+function liveTokenPayload() {
+  const payload = accessToken ? decodeJwtPayload(accessToken) : null;
+  return payload?.exp && payload.exp * 1000 > Date.now() ? payload : null;
+}
+// Keeps a long-open tab usable instead of asking the user to sign in again.
+async function ensureOnline() {
+  if (liveTokenPayload()) return;
+  if (hasSessionMarker()) await refreshAccessToken();
+}
+function startTokenKeepAlive() {
+  setInterval(() => {
+    const payload = accessToken ? decodeJwtPayload(accessToken) : null;
+    const expiresSoon = !payload?.exp || payload.exp * 1000 - Date.now() < 120000;
+    if (expiresSoon && hasSessionMarker()) refreshAccessToken();
+  }, 60000);
 }
 function readCookie(name) {
   return document.cookie.split('; ').reduce((found, part) => {
@@ -374,21 +401,31 @@ async function csrfToken() {
     return payload?.data?.token || readCookie('XSRF-TOKEN');
   } catch { return readCookie('XSRF-TOKEN'); }
 }
-async function apiRequest(path, { method = 'GET', body, csrf = false } = {}) {
-  const headers = {};
-  if (body !== undefined) headers['Content-Type'] = 'application/json';
-  if (accessToken) headers.Authorization = 'Bearer ' + accessToken;
-  if (csrf) headers['X-XSRF-TOKEN'] = await csrfToken();
-  let response;
-  try {
-    response = await fetch(path, {
-      method,
-      headers,
-      credentials: 'include',
-      body: body === undefined ? undefined : JSON.stringify(body)
-    });
-  } catch {
+async function apiRequest(path, { method = 'GET', body, csrf = false, retryOnUnauthorized = true } = {}) {
+  const send = async () => {
+    const headers = {};
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    if (accessToken) headers.Authorization = 'Bearer ' + accessToken;
+    if (csrf) headers['X-XSRF-TOKEN'] = await csrfToken();
+    try {
+      return await fetch(path, {
+        method,
+        headers,
+        credentials: 'include',
+        body: body === undefined ? undefined : JSON.stringify(body)
+      });
+    } catch {
+      return null;
+    }
+  };
+  let response = await send();
+  if (!response) {
     return { ok: false, status: 0, message: 'Cannot reach the server. Make sure the application is running.' };
+  }
+  // A short-lived access token can expire while the tab stays open. Refresh it once
+  // and replay the call instead of making the user sign in again.
+  if (response.status === 401 && retryOnUnauthorized && hasSessionMarker()) {
+    if (await refreshAccessToken()) response = await send();
   }
   let payload = null;
   try { payload = await response.json(); } catch { /* empty or non-JSON body */ }
@@ -428,10 +465,10 @@ function setAuthPage(page) {
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 function activeProfile() {
-  const payload = accessToken ? decodeJwtPayload(accessToken) : null;
+  const email = liveTokenPayload()?.sub || '';
+  if (!email) return null;
   const stored = readProfile();
-  const email = payload?.sub || stored?.email || '';
-  return email ? { email, name: stored?.email === email ? stored?.name || '' : '' } : null;
+  return { email, name: stored?.email === email ? stored?.name || '' : '' };
 }
 function syncAccountButtonLabel() {
   const button = $('accountButton');
@@ -455,8 +492,12 @@ function showAccountPanel() {
 }
 function clearSession() {
   storeAccessToken('');
-  try { localStorage.removeItem(PROFILE_KEY); } catch { /* ignore */ }
+  try {
+    localStorage.removeItem(PROFILE_KEY);
+    localStorage.removeItem(SESSION_MARKER_KEY);
+  } catch { /* ignore */ }
   syncAccountButtonLabel();
+  renderHome();
 }
 
 $('accountButton').addEventListener('click', () => {
@@ -492,10 +533,13 @@ $('signupForm').addEventListener('submit', async event => {
   const result = await apiRequest('/api/v1/auth/register', { method: 'POST', body: { email, name, password } });
   setBusy(submit, false);
   if (result.ok) {
-    storeProfile({ email, name });
+    // Registration does not sign the user in, so no token or profile is stored here.
     form.reset();
+    $('loginForm').elements.email.value = email;
     setNotice('signupNotice',
-      'Account created. You can log in now with ' + email + '.', 'success');
+      'Account created. Log in now with ' + email + '.', 'success');
+    setAuthPage('login');
+    setNotice('loginNotice', 'Account created. Enter your password to sign in.', 'success');
     return;
   }
   if (result.status === 409) {
@@ -518,6 +562,7 @@ $('loginForm').addEventListener('submit', async event => {
   setBusy(submit, false);
   if (result.ok) {
     storeAccessToken(result.data?.accessToken);
+    markSession();
     storeProfile({ email, name: readProfile()?.email === email ? readProfile()?.name || '' : '' });
     form.reset();
     await loadEvents();
@@ -573,7 +618,7 @@ $('newPasswordForm').addEventListener('submit', async event => {
 });
 
 $('accountLogout').addEventListener('click', async () => {
-  await apiRequest('/api/v1/auth/logout', { method: 'POST', csrf: true });
+  await apiRequest('/api/v1/auth/logout', { method: 'POST', csrf: true, retryOnUnauthorized: false });
   clearSession();
   goHome();
   await loadEvents();
@@ -597,9 +642,10 @@ async function handleResetLink(token) {
 }
 
 async function refreshAccessToken() {
-  const result = await apiRequest('/api/v1/auth/refresh', { method: 'POST', csrf: true });
+  const result = await apiRequest('/api/v1/auth/refresh', { method: 'POST', csrf: true, retryOnUnauthorized: false });
   if (result.ok && result.data?.accessToken) {
     storeAccessToken(result.data.accessToken);
+    markSession();
     return true;
   }
   clearSession();
@@ -613,9 +659,8 @@ async function bootstrapAuth() {
     clearQueryParams();
     return;
   }
-  const payload = accessToken ? decodeJwtPayload(accessToken) : null;
-  const stillValid = payload?.exp && payload.exp * 1000 > Date.now() + 30000;
-  if (!stillValid && readProfile()) await refreshAccessToken();
+  const stillValid = Boolean(liveTokenPayload());
+  if (!stillValid && hasSessionMarker()) await refreshAccessToken();
   syncAccountButtonLabel();
 }
 
@@ -641,3 +686,4 @@ syncAccountButtonLabel();
 renderHome();
 setRole('user');
 bootstrapAuth().then(() => loadEvents().then(openEventFromLink));
+startTokenKeepAlive();
