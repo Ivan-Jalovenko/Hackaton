@@ -1,0 +1,48 @@
+package com.ishan.security.jwt_auth_service.repository;
+
+import java.util.List;
+import java.util.Optional;
+
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.stereotype.Repository;
+
+@Repository
+public class EventJdbcRepository {
+    private final JdbcClient jdbc;
+
+    public EventJdbcRepository(JdbcClient jdbc) {
+        this.jdbc = jdbc;
+    }
+
+    public long create(String name, String description, String helpContact) {
+        var keys = new GeneratedKeyHolder();
+        jdbc.sql("""
+                INSERT INTO events (event_name, event_description, help_contact)
+                VALUES (?, ?, ?)
+                """)
+                .param(1, name)
+                .param(2, description)
+                .param(3, helpContact)
+                .update(keys, "event_id");
+        return keys.getKey().longValue();
+    }
+
+    public List<Event> findAll() {
+        return jdbc.sql("SELECT event_id, event_name, event_description, help_contact FROM events ORDER BY event_id")
+                .query(Event.class)
+                .list();
+    }
+
+    public Optional<Event> findById(long eventId) {
+        return jdbc.sql("""
+                SELECT event_id, event_name, event_description, help_contact
+                FROM events WHERE event_id = ?
+                """)
+                .param(eventId)
+                .query(Event.class)
+                .optional();
+    }
+
+    public record Event(long eventId, String eventName, String eventDescription, String helpContact) {}
+}
