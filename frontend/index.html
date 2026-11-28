@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#101827" />
+  <title>Gather — Event experience</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <a class="brand" href="#" id="brandHome" aria-label="Gather home"><span class="brand-mark">g</span><span>gather<span class="brand-dot">.</span></span></a>
+      <div class="topbar-right">
+        <span class="live-label"><i></i> EVENT SPACE</span>
+        <label class="role-switch">View <select id="roleSelect" aria-label="Choose view"><option value="user">User</option><option value="admin">Admin</option></select></label>
+        <button class="header-account-link" id="accountButton" type="button" title="Open your Gather account" aria-label="Log in or open account">Login</button>
+        <button class="mobile-menu-toggle" id="mobileMenuToggle" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobileMenu">
+          <span></span><span></span><span></span>
+        </button>
+      </div>
+    </header>
+
+    <nav class="mobile-menu hidden" id="mobileMenu" aria-label="Mobile navigation">
+      <div class="mobile-menu-heading">
+        <div><span class="eyebrow">GATHER NAVIGATION</span><strong>Where to?</strong></div>
+        <button class="mobile-menu-close" id="mobileMenuClose" type="button" aria-label="Close menu">×</button>
+      </div>
+      <button class="mobile-menu-item" type="button" data-mobile-action="home"><span class="mobile-menu-icon">⌂</span><span><strong>Explore events</strong><small>Find and open an event</small></span><span class="mobile-menu-arrow">→</span></button>
+      <button class="mobile-menu-item" type="button" data-mobile-action="create"><span class="mobile-menu-icon">＋</span><span><strong>Create an event</strong><small>Start your own event page</small></span><span class="mobile-menu-arrow">→</span></button>
+      <button class="mobile-menu-item" type="button" data-mobile-action="account"><span class="mobile-menu-icon">♙</span><span><strong>Login / Sign up</strong><small>Access your Gather account</small></span><span class="mobile-menu-arrow">→</span></button>
+      <div class="mobile-menu-divider"></div>
+      <label class="mobile-role-switch"><span><strong>View mode</strong><small>Choose participant or organiser view</small></span><select id="mobileRoleSelect" aria-label="Choose mobile view"><option value="user">User</option><option value="admin">Admin</option></select></label>
+      <a class="mobile-menu-help" href="mailto:hello@gather.events">Need help? Contact the Gather team ↗</a>
+    </nav>
+
+    <main id="mainContent">
+      <section id="homeView" class="view">
+        <section class="events-section" id="eventsSectionAnchor">
+          <div class="section-heading"><div><h2>Find your next event</h2><p class="section-subtitle">Everything you need to know before you arrive.</p></div></div>
+          <div class="toolbar"><div class="search-wrap"><span>⌕</span><input id="searchInput" type="search" placeholder="Search events..." /></div><select id="dateFilter" class="filter-select"><option value="all">All dates</option><option value="upcoming">Upcoming</option></select><div class="view-note"><span class="status-dot"></span> Open for registration</div></div>
+          <div id="eventGrid" class="event-grid"></div>
+        </section>
+        <footer class="footer"><span>© 2027 Gather Events</span><span>One link. The whole experience.</span><a href="mailto:hello@gather.events">Need help? Contact us ↗</a></footer>
+      </section>
+
+      <section id="detailView" class="view hidden">
+        <div class="detail-topline">
+          <button class="back-button" id="backHome">← <span>All events</span></button>
+          <div class="breadcrumb">EVENT SPACE <span>/</span> <b id="breadcrumbName">EVENT</b></div>
+        </div>
+
+        <section class="detail-intro" aria-labelledby="detailTitle">
+          <div class="detail-intro-heading">
+            <div class="eyebrow"><span class="eyebrow-line"></span> EVENT DESCRIPTION</div>
+            <h1 id="detailTitle">Tech Forward</h1>
+          </div>
+          <p id="detailDescription"></p>
+          <div class="detail-meta">
+            <span><small>DATE</small><b id="detailDate"></b></span>
+            <span><small>TIME</small><b id="detailTime"></b></span>
+            <span><small>LOCATION</small><b id="detailVenue"></b></span>
+          </div>
+          <button class="copy-event-link" id="copyLinkBtn" type="button">↗ &nbsp; Copy event link</button>
+        </section>
+
+        <div class="detail-layout">
+          <main class="main-column">
+            <section class="schedule-section" aria-labelledby="scheduleTitle">
+              <div class="content-heading">
+                <div><div class="eyebrow">PLAN YOUR DAY</div><h2 id="scheduleTitle">Event schedule</h2></div>
+                <span class="pill"><i></i> Live programme</span>
+              </div>
+              <div class="schedule-table-wrap">
+                <table class="schedule-table">
+                  <thead><tr><th scope="col">ACTIVITY</th><th scope="col">DATE</th><th scope="col">TIME</th><th scope="col">ROOM</th><th scope="col" class="admin-table-col">ACTION</th></tr></thead>
+                  <tbody id="scheduleRows"></tbody>
+                </table>
+                <div id="emptySchedule" class="empty-state hidden">No sessions yet. Add the first session in Admin mode.</div>
+              </div>
+            </section>
+
+            <div class="team-grid">
+              <section class="team-card" aria-labelledby="hostsTitle">
+                <div class="team-card-icon host-icon">♙</div>
+                <div class="eyebrow">THE PEOPLE BEHIND THE EVENT</div>
+                <h2 id="hostsTitle">Hosts</h2>
+                <p class="team-hint">Tap a profile to see who is hosting.</p>
+                <div id="hostList" class="people-list" aria-label="Event hosts"></div>
+              </section>
+              <section class="team-card" aria-labelledby="coordinatorsTitle">
+                <div class="team-card-icon coordinator-icon">✳</div>
+                <div class="eyebrow">EVENT ORGANISATION</div>
+                <h2 id="coordinatorsTitle">Coordinators</h2>
+                <p class="team-hint">Tap a profile to see who is coordinating.</p>
+                <div id="coordinatorList" class="people-list" aria-label="Event coordinators"></div>
+              </section>
+            </div>
+
+            <section class="help-contact" aria-labelledby="helpTitle">
+              <div class="help-contact-icon">?</div>
+              <div class="help-contact-copy">
+                <div class="eyebrow">WE'RE HERE TO HELP</div>
+                <h2 id="helpTitle">Help & contact</h2>
+                <p>Need help with the programme or finding your room? Contact the event team.</p>
+                <a id="helpLink" href="mailto:events@example.com">Contact support ↗</a>
+              </div>
+            </section>
+          </main>
+        </div>
+
+        <footer class="footer"><span>© 2027 Gather Events</span><span>One link. The whole experience.</span><a href="mailto:hello@gather.events">Need help? Contact us ↗</a></footer>
+      </section>
+
+      <section id="authView" class="view auth-view hidden" aria-live="polite">
+        <div class="auth-back-row"><button type="button" class="back-button" id="authBackHome">← <span>Back to events</span></button><span class="auth-step-label">GATHER ACCOUNT</span></div>
+
+        <section id="authChoice" class="auth-panel auth-choice-panel">
+          <div class="auth-brand-mark">g</div>
+          <div class="eyebrow">YOUR GATHER SPACE</div>
+          <h1>Welcome to Gather</h1>
+          <p class="auth-lead">One account for the events you love and the people you meet.</p>
+          <div class="auth-choice-actions">
+            <button type="button" class="button button-primary auth-main-button" id="goLogin">Login <span>→</span></button>
+            <button type="button" class="button button-outline auth-main-button" id="goSignup">Sign up <span>＋</span></button>
+          </div>
+          <a class="auth-help-link" href="mailto:hello@gather.events">Need help? Contact the Gather team ↗</a>
+        </section>
+
+        <section id="loginPanel" class="auth-panel auth-form-panel hidden">
+          <div class="auth-brand-mark">g</div>
+          <div class="eyebrow">GOOD TO SEE YOU AGAIN</div>
+          <h1>Welcome back</h1>
+          <p class="auth-lead">Log in to continue your Gather experience.</p>
+          <form id="loginForm" class="auth-form">
+            <label>Email address<input name="email" type="email" autocomplete="email" placeholder="you@example.com" required></label>
+            <label>Password<input name="password" type="password" autocomplete="current-password" placeholder="Enter your password" required minlength="6"></label>
+            <div class="auth-forgot-row"><button type="button" class="auth-inline-link" id="forgotPasswordBtn">Forgot password?</button></div>
+            <button type="submit" class="button button-primary auth-submit">Log in <span>→</span></button>
+          </form>
+          <p class="auth-switch-copy">New to Gather? <button type="button" class="auth-inline-link" id="loginToSignup">Create an account</button></p>
+          <a class="auth-help-link" href="mailto:hello@gather.events">Help with login ↗</a>
+        </section>
+
+        <section id="signupPanel" class="auth-panel auth-form-panel hidden">
+          <div class="auth-brand-mark">g</div>
+          <div class="eyebrow">MAKE YOURSELF AT HOME</div>
+          <h1>Create your account</h1>
+          <p class="auth-lead">Join the community and keep your event plans in one place.</p>
+          <form id="signupForm" class="auth-form">
+            <label>Full name<input name="name" type="text" autocomplete="name" placeholder="Your name" required maxlength="70"></label>
+            <label>Email address<input name="email" type="email" autocomplete="email" placeholder="you@example.com" required></label>
+            <label>Password<input name="password" type="password" autocomplete="new-password" placeholder="At least 6 characters" required minlength="6"></label>
+            <label>Confirm password<input name="confirmPassword" type="password" autocomplete="new-password" placeholder="Enter your password again" required minlength="6"></label>
+            <button type="submit" class="button button-primary auth-submit">Create account <span>→</span></button>
+          </form>
+          <p class="auth-switch-copy">Already have an account? <button type="button" class="auth-inline-link" id="signupToLogin">Log in</button></p>
+          <a class="auth-help-link" href="mailto:hello@gather.events">Need help? Contact us ↗</a>
+        </section>
+
+        <section id="resetPanel" class="auth-panel auth-form-panel hidden">
+          <div class="auth-brand-mark">g</div>
+          <div class="eyebrow">ACCOUNT RECOVERY</div>
+          <h1>Reset your password</h1>
+          <p class="auth-lead">Enter the email saved in this browser and choose a new password.</p>
+          <form id="resetForm" class="auth-form">
+            <label>Email address<input name="email" type="email" autocomplete="email" placeholder="you@example.com" required></label>
+            <label>New password<input name="password" type="password" autocomplete="new-password" placeholder="At least 6 characters" required minlength="6"></label>
+            <label>Confirm new password<input name="confirmPassword" type="password" autocomplete="new-password" placeholder="Enter the new password again" required minlength="6"></label>
+            <button type="submit" class="button button-primary auth-submit">Update password <span>→</span></button>
+          </form>
+          <p class="auth-recovery-note">This recovery is for the local hackathon demo only. It does not verify email ownership. A production version must use a secure email reset link.</p>
+          <p class="auth-switch-copy"><button type="button" class="auth-inline-link" id="resetBackToLogin">Back to login</button></p>
+        </section>
+
+        <div class="auth-footnote">By continuing, you agree to use Gather respectfully and keep your account details safe.</div>
+      </section>
+
+    </main>
+  </div>
+
+  <div id="eventModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><div class="modal"><div class="modal-heading"><div><div class="eyebrow">START SOMETHING GREAT</div><h2 id="modalTitle">Create an event</h2></div><button class="icon-button" id="closeModal" aria-label="Close">×</button></div><form id="eventForm"><label>Event name<input name="name" required maxlength="70" placeholder="e.g. Creative Tech Meetup" /></label><label>Short description<textarea name="description" required rows="3" placeholder="What is this event about?"></textarea></label><div class="form-row"><label>Date<input name="date" type="date" required /></label><label>Start time<input name="time" type="time" required value="09:00" /></label></div><label>Venue<input name="venue" required placeholder="Building, room or address" /></label><label>Category<select name="category"><option>Conference</option><option>Workshop</option><option>Meetup</option><option>Networking</option></select></label><div class="modal-actions"><button type="button" class="button button-ghost" id="cancelModal">Cancel</button><button type="submit" class="button button-primary">Create event →</button></div></form></div></div>
+  <div id="personModal" class="person-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="personName">
+    <div class="person-dialog">
+      <button type="button" class="person-modal-close" id="closePersonModal" aria-label="Close profile">×</button>
+      <div class="person-avatar-large" id="personAvatar" aria-hidden="true">♙</div>
+      <div class="eyebrow" id="personRole">EVENT HOST</div>
+      <h2 id="personName">Team member</h2>
+      <p id="personDescription"></p>
+      <div class="person-dialog-footer">GATHER EVENT TEAM</div>
+    </div>
+  </div>
+  <div id="toast" class="toast" role="status"></div>
+  <script src="app.js"></script>
+</body>
+</html>
