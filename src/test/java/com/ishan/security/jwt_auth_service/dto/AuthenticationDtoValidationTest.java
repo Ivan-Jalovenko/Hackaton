@@ -11,7 +11,6 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import com.ishan.security.jwt_auth_service.dto.request.ForgotPasswordRequestDTO;
-import com.ishan.security.jwt_auth_service.dto.request.ResendEmailRequestDTO;
 import com.ishan.security.jwt_auth_service.dto.request.ResetPasswordRequestDTO;
 import com.ishan.security.jwt_auth_service.dto.response.JwtTokensDTO;
 import com.ishan.security.jwt_auth_service.dto.response.LoginResponseDTO;
@@ -64,7 +63,7 @@ class AuthenticationDtoValidationTest {
         String email = "a".repeat(64) + "@" + "b".repeat(60) + "." + "c".repeat(21) + ".com";
         Stream.of(new UserRegisterDTO(email, "User", "SecureP@ss123"),
                 new UserLoginDTO(email, "SecureP@ss123"),
-                new ForgotPasswordRequestDTO(email), new ResendEmailRequestDTO(email))
+                new ForgotPasswordRequestDTO(email))
                 .forEach(dto -> assertThat(validator.validate(dto))
                         .anyMatch(violation -> violation.getPropertyPath().toString().equals("email")));
     }

@@ -20,7 +20,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.ishan.security.jwt_auth_service.dto.request.ForgotPasswordRequestDTO;
-import com.ishan.security.jwt_auth_service.dto.request.ResendEmailRequestDTO;
 import com.ishan.security.jwt_auth_service.dto.request.ResetPasswordRequestDTO;
 import com.ishan.security.jwt_auth_service.dto.response.ApiResponseDTO;
 import com.ishan.security.jwt_auth_service.dto.response.JwtTokensDTO;
@@ -72,7 +71,7 @@ public class AuthController {
                                 userRegisterDTO.getPassword(), userRegisterDTO.getName());
                 ApiResponseDTO<RegisterResponseDTO> apiResponse = ApiResponseDTO.<RegisterResponseDTO>builder()
                                 .status("success")
-                                .message("User registered successfully! Please verify your email to activate your account.")
+                                .message("User registered successfully! You can now log in.")
                                 .data(createdUser)
                                 .timestamp(Instant.now())
                                 .path(request.getRequestURI())
@@ -102,23 +101,6 @@ public class AuthController {
                 return ResponseEntity.ok()
                                 .headers(refreshCookieHeaders(tokens.getRefreshToken(), cookieBasePath(request)))
                                 .body(apiResponse);
-        }
-
-        @GetMapping("/verify-email")
-        public ResponseEntity<ApiResponseDTO<Void>> verifyEmail(@RequestParam String token,
-                        HttpServletRequest request) {
-
-                authService.verifyEmail(token);
-
-                ApiResponseDTO<Void> apiResponse = ApiResponseDTO.<Void>builder()
-                                .status("success")
-                                .message("Email verified successfully")
-                                .data(null)
-                                .timestamp(Instant.now())
-                                .path(request.getRequestURI())
-                                .build();
-
-                return ResponseEntity.ok(apiResponse);
         }
 
         @PostMapping("/refresh")
@@ -207,24 +189,6 @@ public class AuthController {
                                 .maxAge(maxAge)
                                 .sameSite("Strict")
                                 .build();
-        }
-
-        @PostMapping("/resend-email")
-        public ResponseEntity<ApiResponseDTO<Object>> resendEmail(
-                        @Valid @RequestBody ResendEmailRequestDTO resendEmailRequestDTO,
-                        HttpServletRequest httpRequest) {
-
-                authService.resendEmail(resendEmailRequestDTO.getEmail());
-
-                ApiResponseDTO<Object> response = ApiResponseDTO.builder()
-                                .status("success")
-                                .message("Verification email resent successfully")
-                                .timestamp(Instant.now())
-                                .path(httpRequest.getRequestURI())
-                                .data(null)
-                                .build();
-
-                return ResponseEntity.ok(response);
         }
 
         @PostMapping("/forgot-password")

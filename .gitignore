@@ -38,3 +38,4 @@ build/
 !.env.neon.example
 *.log
 *.dumpstream
+local-emails.log

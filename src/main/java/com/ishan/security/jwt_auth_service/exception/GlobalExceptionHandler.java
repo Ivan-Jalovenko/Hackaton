@@ -91,23 +91,6 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                 return ResponseEntity.status(HttpStatus.CONFLICT).body(response);
         }
 
-        // Handle email not verify exception
-        @ExceptionHandler(EmailNotVerifiedException.class)
-        public ResponseEntity<ApiResponseDTO<Object>> handleEmailNotVerified(
-                        EmailNotVerifiedException ex,
-                        HttpServletRequest request) {
-
-                ApiResponseDTO<Object> response = ApiResponseDTO.builder()
-                                .status("error")
-                                .message(ex.getMessage())
-                                .timestamp(Instant.now())
-                                .path(request.getRequestURI())
-                                .data(null)
-                                .build();
-
-                return ResponseEntity.status(HttpStatus.FORBIDDEN).body(response);
-        }
-
         // Handle bad credentials
         @ExceptionHandler({BadCredentialsException.class, AccountStatusException.class})
         public ResponseEntity<ApiResponseDTO<Object>> handleBadCredentials(
@@ -176,26 +159,8 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                 return ResponseEntity.status(HttpStatus.NOT_FOUND).body(response);
         }
 
-        // Cooldown exception
-        @ExceptionHandler(ResendEmailCooldownException.class)
-        public ResponseEntity<ApiResponseDTO<Object>> handleCooldown(
-                        ResendEmailCooldownException ex,
-                        HttpServletRequest request) {
-
-                ApiResponseDTO<Object> response = ApiResponseDTO.builder()
-                                .status("error")
-                                .message(ex.getMessage())
-                                .timestamp(java.time.Instant.now())
-                                .path(request.getRequestURI())
-                                .data(null)
-                                .build();
-
-                return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS).body(response);
-        }
-
-        // Invalid refresh token exception
-        @ExceptionHandler(InvalidRefreshTokenException.class)
-        public ResponseEntity<ApiResponseDTO<Object>> handleInvalidRefreshToken(
+        // Handle invalid refresh token exception
+        @ExceptionHandler(InvalidRefreshTokenException.class)        public ResponseEntity<ApiResponseDTO<Object>> handleInvalidRefreshToken(
                         InvalidRefreshTokenException ex,
                         HttpServletRequest request) {
 
@@ -208,5 +173,56 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                                 .build();
 
                 return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(response);
+        }
+
+        // Handle missing events and activities from the catalogue
+        @ExceptionHandler(EventNotFoundException.class)
+        public ResponseEntity<ApiResponseDTO<Object>> handleEventNotFound(
+                        EventNotFoundException ex,
+                        HttpServletRequest request) {
+
+                ApiResponseDTO<Object> response = ApiResponseDTO.builder()
+                                .status("error")
+                                .message(ex.getMessage())
+                                .timestamp(Instant.now())
+                                .path(request.getRequestURI())
+                                .data(null)
+                                .build();
+
+                return ResponseEntity.status(HttpStatus.NOT_FOUND).body(response);
+        }
+
+        // Handle attempts to change an event without hosting it
+        @ExceptionHandler(EventAccessDeniedException.class)
+        public ResponseEntity<ApiResponseDTO<Object>> handleEventAccessDenied(
+                        EventAccessDeniedException ex,
+                        HttpServletRequest request) {
+
+                ApiResponseDTO<Object> response = ApiResponseDTO.builder()
+                                .status("error")
+                                .message(ex.getMessage())
+                                .timestamp(Instant.now())
+                                .path(request.getRequestURI())
+                                .data(null)
+                                .build();
+
+                return ResponseEntity.status(HttpStatus.FORBIDDEN).body(response);
+        }
+
+        // Handle invalid values rejected while building an event or activity
+        @ExceptionHandler(IllegalArgumentException.class)
+        public ResponseEntity<ApiResponseDTO<Object>> handleIllegalArgument(
+                        IllegalArgumentException ex,
+                        HttpServletRequest request) {
+
+                ApiResponseDTO<Object> response = ApiResponseDTO.builder()
+                                .status("error")
+                                .message(ex.getMessage())
+                                .timestamp(Instant.now())
+                                .path(request.getRequestURI())
+                                .data(null)
+                                .build();
+
+                return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(response);
         }
 }

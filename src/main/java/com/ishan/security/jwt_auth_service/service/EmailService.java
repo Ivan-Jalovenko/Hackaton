@@ -33,41 +33,6 @@ public class EmailService {
     @Value("${spring.application.name}")
     private String appName;
 
-    public void sendVerificationEmail(
-            @NonNull String to,
-            @NonNull String name,
-            @NonNull String verificationUrl) {
-
-        try {
-            String subject = "Verify Your Email";
-
-            MimeMessage message = mailSender.createMimeMessage();
-            MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
-
-            // Prepare Thymeleaf context
-            Context context = new Context();
-            context.setVariable("name", name);
-            context.setVariable("verificationUrl", verificationUrl);
-            context.setVariable("expiryMinutes", expiryMinutes);
-            context.setVariable("appName", appName);
-            context.setVariable("year", Year.now().getValue());
-
-            // Generate HTML content from template
-            String htmlContent = Objects.requireNonNull(
-                    templateEngine.process("verification-email.html", context),
-                    "Email template processing returned null");
-
-            helper.setTo(to);
-            helper.setSubject(subject);
-            helper.setText(htmlContent, true);
-
-            mailSender.send(message);
-
-        } catch (MessagingException | MailException e) {
-            throw new EmailSendingException("Failed to send verification email", e);
-        }
-    }
-
     public void sendPasswordResetEmail(
             @NonNull String to,
             @NonNull String name,

@@ -52,16 +52,13 @@ public class User {
 
         @Column(name = "email_verified", nullable = false)
         @Builder.Default
-        private boolean verified = false;
+        private boolean verified = true;
 
         @Column(name = "created_at", updatable = false)
         private LocalDateTime createdAt;
 
         @Column(name = "last_login")
         private LocalDateTime lastLogin;
-
-        @Column(name = "last_verification_email_sent")
-        private LocalDateTime lastVerificationEmailSent;
 
         @Column(name = "last_password_reset_email_sent")
         private LocalDateTime lastPasswordResetEmailSent;

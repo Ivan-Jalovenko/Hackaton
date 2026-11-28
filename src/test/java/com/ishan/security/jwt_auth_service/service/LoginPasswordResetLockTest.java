@@ -19,7 +19,6 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 
 import com.ishan.security.jwt_auth_service.model.User;
 import com.ishan.security.jwt_auth_service.model.UserPrincipal;
-import com.ishan.security.jwt_auth_service.repository.EmailVerificationTokenRepository;
 import com.ishan.security.jwt_auth_service.repository.PasswordResetTokenRepository;
 import com.ishan.security.jwt_auth_service.repository.RefreshTokenRepository;
 import com.ishan.security.jwt_auth_service.repository.UserRepository;
@@ -34,8 +33,6 @@ class LoginPasswordResetLockTest {
     @Mock private UserMapper mapper;
     @Mock private AuthenticationManager authenticationManager;
     @Mock private JwtService jwtService;
-    @Mock private EmailVerificationService verificationService;
-    @Mock private EmailVerificationTokenRepository verificationTokens;
     @Mock private EmailNormalizer emailNormalizer;
     @Mock private PasswordResetTokenRepository resetTokens;
     @Mock private RefreshTokenRepository refreshTokens;

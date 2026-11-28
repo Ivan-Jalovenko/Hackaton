@@ -35,7 +35,7 @@ try {
 
     foreach ($requiredKey in @('NEON_JDBC_URL', 'NEON_DB_USERNAME', 'NEON_DB_PASSWORD')) {
         if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable($requiredKey, 'Process'))) {
-            throw "Missing $requiredKey. Copy .env.neon.example to .env.neon and fill in your Neon connection settings, or set these environment variables. See README.md for setup."
+            throw "Missing $requiredKey. Copy .env.neon.example to .env.neon and fill in your Neon connection settings, or set these environment variables."
         }
     }
     if (!$env:NEON_JDBC_URL.StartsWith('jdbc:postgresql://')) {

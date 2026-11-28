@@ -20,7 +20,7 @@ import jakarta.mail.internet.MimeMessage;
 
 class EmailServiceTest {
     @Test
-    void smtpFailureIsWrappedForBothEmailFlows() {
+    void smtpFailureIsWrappedForThePasswordResetFlow() {
         JavaMailSender sender = mock(JavaMailSender.class);
         when(sender.createMimeMessage()).thenAnswer(invocation -> new MimeMessage(Session.getInstance(new Properties())));
         SpringTemplateEngine stringTemplates = new SpringTemplateEngine();
@@ -28,8 +28,6 @@ class EmailServiceTest {
         doThrow(new MailSendException("private SMTP details")).when(sender).send(any(MimeMessage.class));
         EmailService service = new EmailService(sender, stringTemplates);
 
-        assertThatThrownBy(() -> service.sendVerificationEmail("user@example.com", "User", "https://example.com/verify"))
-                .isInstanceOf(EmailSendingException.class).hasMessage("Failed to send verification email");
         assertThatThrownBy(() -> service.sendPasswordResetEmail("user@example.com", "User", "https://example.com/reset"))
                 .isInstanceOf(EmailSendingException.class).hasMessage("Failed to send password reset email");
     }

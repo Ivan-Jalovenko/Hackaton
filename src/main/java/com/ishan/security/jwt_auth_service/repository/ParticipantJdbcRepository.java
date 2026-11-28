@@ -28,7 +28,31 @@ public class ParticipantJdbcRepository {
                 .list();
     }
 
+    /** Participants of an event together with the display name of their account. */
+    public List<ParticipantProfile> findProfilesByEventId(long eventId) {
+        return jdbc.sql("""
+                SELECT p.event_id, p.user_id, p.role, u.name
+                FROM participants p
+                JOIN users u ON u.user_id = p.user_id
+                WHERE p.event_id = ?
+                ORDER BY p.user_id
+                """)
+                .param(eventId)
+                .query(ParticipantProfile.class)
+                .list();
+    }
+
+    /** Ids of the events a user belongs to, so membership checks stay in the database. */
+    public boolean isParticipant(long eventId, long userId) {
+        return jdbc.sql("SELECT EXISTS (SELECT 1 FROM participants WHERE event_id = ? AND user_id = ?)")
+                .params(eventId, userId)
+                .query(Boolean.class)
+                .single();
+    }
+
     public enum Role { Host, Coordinator, Participant }
 
     public record Participant(long eventId, long userId, Role role) {}
+
+    public record ParticipantProfile(long eventId, long userId, Role role, String name) {}
 }

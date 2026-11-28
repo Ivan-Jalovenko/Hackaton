@@ -2,18 +2,25 @@
 
 ## Project layout
 
-- `frontend/` contains Gather, a static event prototype built with HTML, CSS, and vanilla JavaScript. Its event edits and demo account flows use browser `localStorage`. Use sample account data when testing.
-- `src/main/java/com/ishan/security/jwt_auth_service/` contains the Spring Boot authentication API. HTTP endpoints live in `controller/`, authentication and token logic in `service/`, and persistence in `repository/` and `model/`. Tests mirror those packages under `src/test/java/`.
-- `src/main/resources/` contains application configuration and email templates. `db/` contains the PostgreSQL auth schema and verification SQL.
+- `src/main/resources/static/` contains Gather, the event site served by Spring Boot at `/`. `index.html`, `styles.css` and `app.js` talk to the same-origin API with `fetch`, so the HttpOnly refresh cookie stays first-party. There is no separate static frontend folder and no `localStorage` event data.
+- `src/main/java/com/ishan/security/jwt_auth_service/` contains the Spring Boot API. HTTP endpoints live in `controller/`, domain logic in `service/`, and persistence in `repository/` and `model/`. Tests mirror those packages under `src/test/java/`.
+- `src/main/resources/` contains application configuration and the password-reset email template. `db/` contains the PostgreSQL schemas (`auth-schema.sql`, `events-schema.sql`) and the read-only `verify-neon.sql` checks.
+
+## Endpoints
+
+- `POST /api/v1/auth/register` creates an account that can log in immediately; there is no email confirmation step.
+- `POST /api/v1/auth/login` returns an access token and sets the HttpOnly refresh cookie. `/refresh` and `/logout` require the CSRF token from `GET /api/v1/auth/csrf`.
+- `POST /api/v1/auth/forgot-password` always answers 200; the reset link is appended to `target/local-emails.log` in local development.
+- `GET /api/v1/events` and `GET /api/v1/events/{id}` are public. `POST`, `PUT` and `DELETE` on `/api/v1/events`, plus the nested `/activities` routes, require a bearer token and are limited to the event host by the `participants` table.
 
 ## Build and run
 
 - Use JDK 21 and the Maven wrapper. From the repository root on Windows, run `./mvnw.cmd test` for the backend suite or `./mvnw.cmd package` to build the application. On Unix, use `./mvnw`. Spring tests using the `test` profile use in-memory H2 in PostgreSQL compatibility mode.
-- Serve `frontend/` with a static web server such as VS Code Live Server and open `index.html`. Keep the same host and port when testing flows that persist browser storage. See `frontend/README.md` for demo behavior.
-- For the Neon backend on Windows, copy `.env.neon.example` to `.env.neon`, fill in the connection settings, and run `./start-neon.cmd`. The `neon` profile validates the PostgreSQL schema. See `db/auth-schema.sql` for schema setup and `db/verify-auth.sql` for verification. Keep `.env.neon` and real credentials out of commits.
+- For the Neon backend on Windows, copy `.env.neon.example` to `.env.neon`, fill in the connection settings, and run `./start-neon.cmd`. The `neon` profile validates the PostgreSQL schema. Apply `db/auth-schema.sql` and `db/events-schema.sql` in the Neon SQL Editor once, and use `db/verify-neon.sql` to check the stored rows. Keep `.env.neon` and real credentials out of commits.
+- The site is then served from the same process; open `http://localhost:8080/`. Override the port with the `SERVER_PORT` environment variable.
 
 ## Making changes
 
 - Reuse the existing DTO validation, security configuration, and exception handling when changing API behavior. Check the matching controller and service tests for the behavior callers rely on.
-- When changing persisted auth fields or constraints, check the JPA mappings and `db/auth-schema.sql` together. Use `NeonSchemaCompatibilityTest` to check the repository's schema expectations.
-- For frontend changes, check the affected flow at desktop and mobile widths and reload to verify any state that should persist.
+- When changing persisted fields or constraints, check the JPA mappings, the JDBC repositories and the matching SQL file in `db/` together. Use `NeonSchemaCompatibilityTest` to check the schema expectations against H2.
+- For frontend changes, check the affected flow at desktop and mobile widths and reload to verify that state comes back from the API.

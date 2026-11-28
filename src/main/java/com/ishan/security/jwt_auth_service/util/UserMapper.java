@@ -18,6 +18,8 @@ public class UserMapper {
                 .email(normalizedEmail)
                 .name(name)
                 .password(encodedPassword)
+                // Email confirmation is not part of this deployment; new accounts are usable at once.
+                .verified(true)
                 .createdAt(LocalDateTime.now())
                 .build();
     }

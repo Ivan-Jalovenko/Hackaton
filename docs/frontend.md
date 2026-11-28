@@ -1,0 +1,130 @@
+# Gather — Event Experience (frontend)
+
+Responsive browser frontend for the JWT auth service: HTML, CSS and vanilla JavaScript.
+It is served by Spring Boot itself from `src/main/resources/static/`, so the page and the
+REST API share one origin (`http://localhost:8080`) and no CORS setup is needed.
+
+## Run locally
+
+1. Copy `.env.neon.example` to `.env.neon` and fill in your Neon connection settings
+   (format reference: [.env.neon.example](../.env.neon.example)).
+2. Create the tables once in the Neon SQL Editor by running
+   [`db/auth-schema.sql`](../db/auth-schema.sql) and [`db/events-schema.sql`](../db/events-schema.sql).
+3. Start the app:
+
+   ```
+   start-neon.cmd
+   ```
+
+   The launcher picks a JDK ≥ 21, loads `.env.neon`, activates the `neon` profile and runs
+   `spring-boot:run`.
+4. Open <http://localhost:8080>.
+
+To use a different port, set `SERVER_PORT` before launching — passing
+`--server.port` on the command line does not reach Spring Boot through the launcher:
+
+```powershell
+$env:SERVER_PORT = '8099'; .\start-neon.cmd
+```
+
+## Sign-up / login flow
+
+| Step | UI | API call |
+| --- | --- | --- |
+| Create account | Sign up form | `POST /api/v1/auth/register` |
+| Log in | Login form | `POST /api/v1/auth/login` |
+| Restore session | automatic on page load | `POST /api/v1/auth/refresh` |
+| Forgot password | Forgot password → email form | `POST /api/v1/auth/forgot-password` |
+| Set new password | link from the server console → `/reset-password?token=…` | `POST /api/v1/auth/reset-password` |
+| Log out | Account panel | `POST /api/v1/auth/logout` |
+
+Registration writes the user straight into the Neon `users` table with
+`email_verified = true`, and the account can log in immediately. There is no email
+confirmation step and no confirmation email.
+
+### Where do the reset emails go?
+
+The `neon` profile uses `LocalEmailService` instead of SMTP, so nothing is emailed.
+Password-reset links are printed to the server console **and appended to
+`target/local-emails.log`**:
+
+```
+reset password for you@example.com: http://localhost:8080/reset-password?token=…
+```
+
+The file is temporary (inside `target/`, which git ignores) and grows on every request.
+Override the location with `APP_LOCAL_EMAIL_FILE` if you want it somewhere else.
+
+Links are built from `app.frontend-url` (default `http://localhost:8080`). If you run on
+another port, set `APP_FRONTEND_URL` or replace the port in the copied link.
+
+## Events
+
+The catalogue is read from the Neon `events`, `activities` and `participants` tables.
+
+| Action | API call | Who can do it |
+| --- | --- | --- |
+| List events | `GET /api/v1/events` | everyone |
+| Open one event | `GET /api/v1/events/{id}` | everyone |
+| Create an event | `POST /api/v1/events` | any signed-in account |
+| Rename / retime an event | `PUT /api/v1/events/{id}` | the host recorded in `participants` |
+| Delete an event | `DELETE /api/v1/events/{id}` | the host |
+| Add a schedule session | `POST /api/v1/events/{id}/activities` | the host |
+| Remove a schedule session | `DELETE /api/v1/events/{id}/activities/{activityId}` | the host |
+
+Creating an event writes three rows in one transaction: the event, its first activity
+(from the date, time and venue you typed) and a `Host` participant row linking the event
+to your account. The first activity supplies the headline date, time and venue shown on
+the card and the detail page.
+
+Activity timestamps are stored as wall-clock values in UTC, so the time you enter in the
+form is the time the page shows.
+
+## Session handling
+
+- The short-lived access token is kept in `sessionStorage` and sent as
+  `Authorization: Bearer …`.
+- The refresh token is an HttpOnly cookie (`Path=/api/v1/auth`, `SameSite=Strict`),
+  so JavaScript never sees it.
+- `POST /refresh` and `POST /logout` require a CSRF token: the frontend reads it from
+  `GET /api/v1/auth/csrf` and sends it in the `X-XSRF-TOKEN` header.
+- On page load `bootstrapAuth()` handles the `/reset-password` deep link first, then tries
+  a silent refresh when a profile is stored but the access token is missing or about to
+  expire.
+
+## Routes
+
+`PageController` forwards the frontend entry points to `index.html`; all other assets are
+plain static files.
+
+| Route | Purpose |
+| --- | --- |
+| `/` | event list + auth panels |
+| `/reset-password` | forwarded to `index.html`, sets a new password |
+| `/app.js`, `/styles.css` | frontend assets |
+
+## Included
+
+- Event discovery cards loaded from the API, search and date filter
+- Event detail page with schedule table, host/coordinator profile dialogs and help contact
+- Creating events from the toolbar button, plus host editing of details and sessions
+- Responsive desktop and mobile navigation
+- Account entry page with Login, Sign up, Forgot password, Set new password and Account panels
+
+## Main files
+
+- `src/main/resources/static/index.html` — page structure
+- `src/main/resources/static/styles.css` — visual design and responsive styles
+- `src/main/resources/static/app.js` — event rendering, API calls and the auth flow
+- `src/main/java/com/ishan/security/jwt_auth_service/controller/PublicEventController.java` —
+  the event API
+- `src/main/java/com/ishan/security/jwt_auth_service/controller/PageController.java` —
+  forwards `/reset-password` to `index.html`
+- `src/main/java/com/ishan/security/jwt_auth_service/config/SecurityConfig.java` —
+  marks static assets and public event reads as public
+
+## Validation rules shown in the UI
+
+Passwords must be 8–72 characters and contain a lowercase letter, an uppercase letter,
+a digit and a special character. Email addresses are unique — registering an address
+twice returns `409`.

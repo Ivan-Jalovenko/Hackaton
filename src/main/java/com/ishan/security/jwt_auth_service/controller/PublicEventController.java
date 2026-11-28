@@ -1,0 +1,99 @@
+package com.ishan.security.jwt_auth_service.controller;
+
+import java.time.Instant;
+import java.util.List;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.web.bind.annotation.DeleteMapping;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.ishan.security.jwt_auth_service.dto.request.ActivityCreateDTO;
+import com.ishan.security.jwt_auth_service.dto.request.EventCreateDTO;
+import com.ishan.security.jwt_auth_service.dto.response.ApiResponseDTO;
+import com.ishan.security.jwt_auth_service.dto.response.EventResponseDTO;
+import com.ishan.security.jwt_auth_service.model.UserPrincipal;
+import com.ishan.security.jwt_auth_service.service.EventService;
+
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.validation.Valid;
+import lombok.RequiredArgsConstructor;
+
+/**
+ * Event catalogue API. Reading is public; changing an event requires the signed-in
+ * host account, which {@link EventService} verifies against the participants table.
+ */
+@RestController
+@RequestMapping("/api/v1/events")
+@RequiredArgsConstructor
+public class PublicEventController {
+
+    private final EventService eventService;
+
+    @GetMapping
+    public ApiResponseDTO<List<EventResponseDTO>> listEvents(@AuthenticationPrincipal UserPrincipal principal,
+            HttpServletRequest request) {
+        return ok("Events loaded",
+                eventService.listEvents(principal == null ? null : principal.getUser().getUserId()), request);
+    }
+
+    @GetMapping("/{eventId}")
+    public ApiResponseDTO<EventResponseDTO> getEvent(@PathVariable long eventId,
+            @AuthenticationPrincipal UserPrincipal principal, HttpServletRequest request) {
+        return ok("Event loaded", eventService.findEvent(eventId,
+                principal == null ? null : principal.getUser().getUserId()), request);
+    }
+
+    @PostMapping
+    public ResponseEntity<ApiResponseDTO<EventResponseDTO>> createEvent(@Valid @RequestBody EventCreateDTO body,
+            @AuthenticationPrincipal UserPrincipal principal, HttpServletRequest request) {
+        EventResponseDTO event = eventService.createEvent(body, principal.getUser().getUserId());
+        return ResponseEntity.status(HttpStatus.CREATED).body(ok("Event created", event, request));
+    }
+
+    @PutMapping("/{eventId}")
+    public ApiResponseDTO<EventResponseDTO> updateEvent(@PathVariable long eventId,
+            @Valid @RequestBody EventCreateDTO body, @AuthenticationPrincipal UserPrincipal principal,
+            HttpServletRequest request) {
+        return ok("Event updated", eventService.updateEvent(eventId, body, principal.getUser().getUserId()), request);
+    }
+
+    @DeleteMapping("/{eventId}")
+    public ApiResponseDTO<Object> deleteEvent(@PathVariable long eventId,
+            @AuthenticationPrincipal UserPrincipal principal, HttpServletRequest request) {
+        eventService.deleteEvent(eventId, principal.getUser().getUserId());
+        return ok("Event deleted", null, request);
+    }
+
+    @PostMapping("/{eventId}/activities")
+    public ResponseEntity<ApiResponseDTO<EventResponseDTO>> addActivity(@PathVariable long eventId,
+            @Valid @RequestBody ActivityCreateDTO body, @AuthenticationPrincipal UserPrincipal principal,
+            HttpServletRequest request) {
+        EventResponseDTO event = eventService.addActivity(eventId, body, principal.getUser().getUserId());
+        return ResponseEntity.status(HttpStatus.CREATED).body(ok("Activity added", event, request));
+    }
+
+    @DeleteMapping("/{eventId}/activities/{activityId}")
+    public ApiResponseDTO<EventResponseDTO> deleteActivity(@PathVariable long eventId, @PathVariable long activityId,
+            @AuthenticationPrincipal UserPrincipal principal, HttpServletRequest request) {
+        return ok("Activity removed",
+                eventService.deleteActivity(eventId, activityId, principal.getUser().getUserId()), request);
+    }
+
+    private static <T> ApiResponseDTO<T> ok(String message, T data, HttpServletRequest request) {
+        return ApiResponseDTO.<T>builder()
+                .status("success")
+                .message(message)
+                .data(data)
+                .timestamp(Instant.now())
+                .path(request.getRequestURI())
+                .build();
+    }
+}

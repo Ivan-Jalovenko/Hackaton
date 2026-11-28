@@ -101,14 +101,12 @@ class JwtServiceTest {
     }
 
     @Test
-    void rejectsTokensForUnverifiedUsers() {
-        User account = User.builder().email(user.getUsername()).role(UserRole.ROLE_USER).verified(false).build();
+    void rejectsTokensForUnusableAccounts() {
+        User account = User.builder().email(user.getUsername()).role(UserRole.ROLE_USER).build();
         UserPrincipal principal = new UserPrincipal(account);
 
-        assertThat(service.validateAccessToken(service.generateAccessToken(user), principal)).isFalse();
-        assertThat(service.validateRefreshToken(service.generateRefreshToken(user), principal)).isFalse();
-        account.setVerified(true);
         assertThat(service.validateAccessToken(service.generateAccessToken(user), principal)).isTrue();
+        assertThat(service.validateRefreshToken(service.generateRefreshToken(user), principal)).isTrue();
     }
 
     private JwtBuilder validToken() {

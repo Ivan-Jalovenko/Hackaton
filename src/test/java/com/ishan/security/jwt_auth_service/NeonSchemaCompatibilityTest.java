@@ -12,15 +12,19 @@ import org.springframework.core.env.Environment;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 
+import com.ishan.security.jwt_auth_service.dto.request.ActivityCreateDTO;
+import com.ishan.security.jwt_auth_service.dto.request.EventCreateDTO;
+import com.ishan.security.jwt_auth_service.dto.response.EventResponseDTO;
 import com.ishan.security.jwt_auth_service.enums.UserRole;
 import com.ishan.security.jwt_auth_service.exception.EmailAlreadyExistsException;
+import com.ishan.security.jwt_auth_service.exception.EventAccessDeniedException;
 import com.ishan.security.jwt_auth_service.repository.ActivityJdbcRepository;
-import com.ishan.security.jwt_auth_service.repository.EmailVerificationTokenRepository;
 import com.ishan.security.jwt_auth_service.repository.EventJdbcRepository;
 import com.ishan.security.jwt_auth_service.repository.ParticipantJdbcRepository;
 import com.ishan.security.jwt_auth_service.repository.UserRepository;
 import com.ishan.security.jwt_auth_service.service.AuthService;
 import com.ishan.security.jwt_auth_service.service.EmailService;
+import com.ishan.security.jwt_auth_service.service.EventService;
 import com.ishan.security.jwt_auth_service.service.LocalEmailService;
 
 /** Checks the JPA and JDBC mappings using H2 in PostgreSQL compatibility mode. */
@@ -39,13 +43,75 @@ import com.ishan.security.jwt_auth_service.service.LocalEmailService;
 class NeonSchemaCompatibilityTest {
     @Autowired AuthService authService;
     @Autowired UserRepository users;
-    @Autowired EmailVerificationTokenRepository tokens;
     @Autowired PasswordEncoder encoder;
     @Autowired EmailService emailService;
     @Autowired Environment environment;
     @Autowired EventJdbcRepository events;
     @Autowired ParticipantJdbcRepository participants;
     @Autowired ActivityJdbcRepository activities;
+
+    @Autowired EventService eventService;
+
+    @Test
+    void creatingAnEventStoresTheEventFirstActivityAndCreatorAsHost() {
+        authService.registerUser("creator@example.com", "Strong!Pass123", "Creator");
+        long userId = users.findByEmail("creator@example.com").orElseThrow().getUserId();
+
+        var created = eventService.createEvent(
+                new EventCreateDTO("Neon Summit", "  Talks about Postgres  ", "Room 1", "2027-05-12", "09:30"),
+                userId);
+
+        assertThat(created.name()).isEqualTo("Neon Summit");
+        assertThat(created.description()).isEqualTo("Talks about Postgres");
+        assertThat(created.activities()).hasSize(1);
+        assertThat(created.activities().getFirst().location()).isEqualTo("Room 1");
+        assertThat(created.activities().getFirst().timeStart().toInstant())
+                .isEqualTo(OffsetDateTime.parse("2027-05-12T09:30:00Z").toInstant());
+        assertThat(created.owner()).isTrue();
+        assertThat(created.people()).containsExactly(
+                new EventResponseDTO.PersonResponseDTO("Creator", "Host"));
+        assertThat(eventService.listEvents(null))
+                .extracting(EventResponseDTO::id).contains(created.id());
+        assertThat(eventService.listEvents(null))
+                .filteredOn(event -> event.id() == created.id())
+                .extracting(EventResponseDTO::owner).containsExactly(false);
+    }
+
+    @Test
+    void onlyTheHostCanChangeOrRemoveAnEvent() {
+        authService.registerUser("owner@example.com", "Strong!Pass123", "Owner");
+        authService.registerUser("guest@example.com", "Strong!Pass123", "Guest");
+        long ownerId = users.findByEmail("owner@example.com").orElseThrow().getUserId();
+        long guestId = users.findByEmail("guest@example.com").orElseThrow().getUserId();
+        long eventId = eventService.createEvent(
+                new EventCreateDTO("Hosted", null, "Hall", "2027-05-12", "09:00"), ownerId).id();
+
+        assertThatThrownBy(() -> eventService.deleteEvent(eventId, guestId))
+                .isInstanceOf(EventAccessDeniedException.class);
+        assertThat(events.findById(eventId)).isPresent();
+
+        eventService.deleteEvent(eventId, ownerId);
+        assertThat(events.findById(eventId)).isEmpty();
+    }
+
+    @Test
+    void addingAnActivityFailsWhenTheEndIsNotAfterTheStart() {
+        authService.registerUser("planner@example.com", "Strong!Pass123", "Planner");
+        long userId = users.findByEmail("planner@example.com").orElseThrow().getUserId();
+        long eventId = eventService.createEvent(
+                new EventCreateDTO("Planned", null, "Hall", "2027-05-12", "09:00"), userId).id();
+
+        assertThatThrownBy(() -> eventService.addActivity(eventId,
+                new ActivityCreateDTO("Backwards", "Hall", "2027-05-12", "11:00", "10:00"), userId))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("after its start time");
+
+        var updated = eventService.addActivity(eventId,
+                new ActivityCreateDTO("Keynote", "Main hall", "2027-05-12", "10:00", null), userId);
+        assertThat(updated.activities()).hasSize(2);
+        assertThat(updated.activities().getLast().timeEnd().toInstant())
+                .isEqualTo(updated.activities().getLast().timeStart().toInstant().plusSeconds(3600));
+    }
 
     @Test
     void activitiesAreReadInScheduleOrderForTheirEvent() {
@@ -79,15 +145,13 @@ class NeonSchemaCompatibilityTest {
     }
 
     @Test
-    void explicitSchemaValidatesAndSupportsRegistrationWithoutSmtp() {
-        assertThat(environment.getProperty("spring.jpa.hibernate.ddl-auto")).isEqualTo("validate");
+    void explicitSchemaValidatesAndSupportsRegistrationWithoutSmtp() {        assertThat(environment.getProperty("spring.jpa.hibernate.ddl-auto")).isEqualTo("validate");
         assertThat(emailService).isInstanceOf(LocalEmailService.class);
         authService.registerUser("NEON-TEST@example.com", "Strong!Pass123", "Neon Test");
         var user = users.findByEmail("neon-test@example.com").orElseThrow();
         assertThat(user.getRole()).isEqualTo(UserRole.ROLE_USER);
-        assertThat(user.isVerified()).isFalse();
+        assertThat(user.isVerified()).isTrue();
         assertThat(encoder.matches("Strong!Pass123", user.getPassword())).isTrue();
-        assertThat(tokens.findByUserUserId(user.getUserId()).orElseThrow().getToken()).hasSize(64);
         assertThatThrownBy(() -> authService.registerUser("neon-test@example.com", "Other!Pass123", "Duplicate"))
                 .isInstanceOf(EmailAlreadyExistsException.class);
     }

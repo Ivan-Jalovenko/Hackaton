@@ -35,11 +35,9 @@ import com.ishan.security.jwt_auth_service.exception.InvalidRefreshTokenExceptio
 import com.ishan.security.jwt_auth_service.exception.EmailAlreadyExistsException;
 import com.ishan.security.jwt_auth_service.exception.EmailSendingException;
 import com.ishan.security.jwt_auth_service.enums.UserRole;
-import com.ishan.security.jwt_auth_service.model.EmailVerificationToken;
 import com.ishan.security.jwt_auth_service.model.PasswordResetToken;
 import com.ishan.security.jwt_auth_service.model.RefreshToken;
 import com.ishan.security.jwt_auth_service.model.User;
-import com.ishan.security.jwt_auth_service.repository.EmailVerificationTokenRepository;
 import com.ishan.security.jwt_auth_service.repository.PasswordResetTokenRepository;
 import com.ishan.security.jwt_auth_service.repository.RefreshTokenRepository;
 import com.ishan.security.jwt_auth_service.repository.UserRepository;
@@ -49,7 +47,7 @@ import com.ishan.security.jwt_auth_service.util.UserMapper;
 
 @DataJpaTest(showSql = false)
 @ActiveProfiles("test")
-@Import({AuthService.class, EmailVerificationService.class, PasswordResetService.class,
+@Import({AuthService.class, PasswordResetService.class,
         EmailNormalizer.class, UserMapper.class})
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 class TokenLifecycleIntegrationTest {
@@ -59,7 +57,6 @@ class TokenLifecycleIntegrationTest {
     @Autowired private UserRepository users;
     @Autowired private RefreshTokenRepository refreshTokens;
     @Autowired private PasswordResetTokenRepository resetTokens;
-    @Autowired private EmailVerificationTokenRepository verificationTokens;
     @Autowired private PlatformTransactionManager transactionManager;
 
     @MockitoBean private JwtService jwtService;
@@ -76,7 +73,6 @@ class TokenLifecycleIntegrationTest {
         transaction.executeWithoutResult(status -> {
             refreshTokens.deleteAll();
             resetTokens.deleteAll();
-            verificationTokens.deleteAll();
             users.deleteAll();
         });
         user = users.saveAndFlush(User.builder()
@@ -85,7 +81,7 @@ class TokenLifecycleIntegrationTest {
     }
 
     @Test
-    void registrationPersistsNormalizedAccountAndHashedVerificationTokenAndRejectsDuplicate() {
+    void registrationPersistsNormalizedAccountAndRejectsDuplicate() {
         when(passwordEncoder.encode("valid-password")).thenReturn("encoded-new-password");
 
         var response = authService.registerUser(" NEW@example.com ", "valid-password", "New User");
@@ -95,35 +91,29 @@ class TokenLifecycleIntegrationTest {
         User registered = users.findByEmail("new@example.com").orElseThrow();
         assertThat(registered.getPassword()).isEqualTo("encoded-new-password");
         assertThat(registered.getRole()).isEqualTo(UserRole.ROLE_USER);
-        assertThat(registered.isVerified()).isFalse();
+        // Accounts are usable straight after registration; there is no email confirmation step.
+        assertThat(registered.isVerified()).isTrue();
         assertThat(registered.getCreatedAt()).isNotNull();
-        assertThat(registered.getLastVerificationEmailSent()).isNotNull();
-        ArgumentCaptor<String> url = ArgumentCaptor.forClass(String.class);
-        verify(emailService).sendVerificationEmail(eq("new@example.com"), eq("New User"), url.capture());
-        String rawToken = url.getValue().substring(url.getValue().indexOf("token=") + 6);
-        var verification = verificationTokens.findByUserUserId(registered.getUserId()).orElseThrow();
-        assertThat(verification.getToken()).isEqualTo(TokenHashUtil.sha256Hex(rawToken)).isNotEqualTo(rawToken);
-        assertThat(verification.isUsed()).isFalse();
-        assertThat(verification.getExpiresAt()).isAfter(LocalDateTime.now());
+        verifyNoInteractions(emailService);
 
         assertThatThrownBy(() -> authService.registerUser("New@EXAMPLE.com", "other-password", "Other Name"))
                 .isInstanceOf(EmailAlreadyExistsException.class);
         assertThat(users.count()).isEqualTo(2);
-        assertThat(verificationTokens.count()).isEqualTo(1);
     }
 
     @Test
-    void registrationRollsBackAccountAndVerificationTokenWhenSendingEmailFails() {
+    void registrationDoesNotDependOnEmailDelivery() {
         when(passwordEncoder.encode("valid-password")).thenReturn("encoded-new-password");
+
+        // Any Interruption of mail delivery would surface here: registration must not call it.
         doThrow(new EmailSendingException("Test delivery failure")).when(emailService)
-                .sendVerificationEmail(eq("new@example.com"), eq("New User"), any());
+                .sendPasswordResetEmail(eq("new@example.com"), eq("New User"), any());
 
-        assertThatThrownBy(() -> authService.registerUser("NEW@example.com", "valid-password", "New User"))
-                .isInstanceOf(EmailSendingException.class);
+        var response = authService.registerUser("NEW@example.com", "valid-password", "New User");
 
-        assertThat(users.findByEmail("new@example.com")).isEmpty();
-        assertThat(users.count()).isEqualTo(1);
-        assertThat(verificationTokens.count()).isZero();
+        assertThat(response.getEmail()).isEqualTo("new@example.com");
+        assertThat(users.findByEmail("new@example.com")).isPresent();
+        verifyNoInteractions(emailService);
     }
 
     @Test
@@ -198,31 +188,6 @@ class TokenLifecycleIntegrationTest {
         assertThatThrownBy(() -> authService.resetPassword("reset-token", "another-password"))
                 .isInstanceOf(BadCredentialsException.class);
         assertThat(users.findById(user.getUserId()).orElseThrow().getPassword()).isEqualTo("new-encoded");
-    }
-
-    @Test
-    void verificationResendReusesUniqueUserRowAndStoresOnlyHash() {
-        transaction.executeWithoutResult(status -> {
-            users.updateVerified(user.getUserId(), false);
-            verificationTokens.saveAndFlush(EmailVerificationToken.builder()
-                    .token(TokenHashUtil.sha256Hex("old-token")).user(user)
-                    .expiresAt(LocalDateTime.now().plusMinutes(5)).createdAt(LocalDateTime.now()).build());
-        });
-
-        authService.resendEmail("USER@example.com");
-
-        ArgumentCaptor<String> url = ArgumentCaptor.forClass(String.class);
-        verify(emailService).sendVerificationEmail(eq(user.getEmail()), eq(user.getName()), url.capture());
-        String rawToken = url.getValue().substring(url.getValue().indexOf("token=") + 6);
-        assertThat(verificationTokens.count()).isEqualTo(1);
-        assertThat(verificationTokens.findAll().getFirst().getToken())
-                .isEqualTo(TokenHashUtil.sha256Hex(rawToken)).isNotEqualTo(rawToken);
-        assertThatThrownBy(() -> authService.verifyEmail("old-token"))
-                .isInstanceOf(BadCredentialsException.class);
-
-        authService.verifyEmail(rawToken);
-        assertThat(users.findById(user.getUserId()).orElseThrow().isVerified()).isTrue();
-        assertThatThrownBy(() -> authService.verifyEmail(rawToken)).isInstanceOf(BadCredentialsException.class);
     }
 
     @Test

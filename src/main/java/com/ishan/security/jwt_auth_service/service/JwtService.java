@@ -12,8 +12,6 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.stereotype.Service;
 
-import com.ishan.security.jwt_auth_service.model.UserPrincipal;
-
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import io.jsonwebtoken.Jwts;
@@ -118,8 +116,7 @@ public class JwtService {
                 && userDetails.isEnabled()
                 && userDetails.isAccountNonLocked()
                 && userDetails.isAccountNonExpired()
-                && userDetails.isCredentialsNonExpired()
-                && (!(userDetails instanceof UserPrincipal principal) || principal.getUser().isVerified());
+                && userDetails.isCredentialsNonExpired();
     }
 
     public String extractUsername(String token) throws JwtException {

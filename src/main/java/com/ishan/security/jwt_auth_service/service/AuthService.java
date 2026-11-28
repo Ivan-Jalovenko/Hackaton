@@ -16,14 +16,11 @@ import org.springframework.stereotype.Service;
 import com.ishan.security.jwt_auth_service.dto.response.JwtTokensDTO;
 import com.ishan.security.jwt_auth_service.dto.response.RegisterResponseDTO;
 import com.ishan.security.jwt_auth_service.exception.EmailAlreadyExistsException;
-import com.ishan.security.jwt_auth_service.exception.EmailNotVerifiedException;
 import com.ishan.security.jwt_auth_service.exception.InvalidRefreshTokenException;
-import com.ishan.security.jwt_auth_service.model.EmailVerificationToken;
 import com.ishan.security.jwt_auth_service.model.PasswordResetToken;
 import com.ishan.security.jwt_auth_service.model.RefreshToken;
 import com.ishan.security.jwt_auth_service.model.User;
 import com.ishan.security.jwt_auth_service.model.UserPrincipal;
-import com.ishan.security.jwt_auth_service.repository.EmailVerificationTokenRepository;
 import com.ishan.security.jwt_auth_service.repository.PasswordResetTokenRepository;
 import com.ishan.security.jwt_auth_service.repository.RefreshTokenRepository;
 import com.ishan.security.jwt_auth_service.repository.UserRepository;
@@ -44,14 +41,9 @@ public class AuthService {
     private final UserMapper userMapper;
     private final AuthenticationManager authManager;
     private final JwtService jwtService;
-    private final EmailVerificationService emailVerificationService;
-    private final EmailVerificationTokenRepository emailVerificationTokenRepository;
     private final EmailNormalizer emailNormalizer;
     private final PasswordResetTokenRepository passwordResetTokenRepository;
     private final RefreshTokenRepository refreshTokenRepository;
-
-    @Value("${app.security.resend-email-cooldown-minutes}")
-    private int cooldownMinutes;
 
     @Value("${jwt.refresh.expiration}")
     private long refreshTokenDurationMs;
@@ -77,8 +69,6 @@ public class AuthService {
             throw e;
         }
 
-        emailVerificationService.sendVerificationEmail(user);
-
         return new RegisterResponseDTO(user.getEmail(), user.getName());
     }
 
@@ -95,10 +85,6 @@ public class AuthService {
 
         UserPrincipal userPrincipal = (UserPrincipal) authentication.getPrincipal();
         User user = account.orElseThrow(() -> new BadCredentialsException("Invalid credentials"));
-
-        if (!user.isVerified()) {
-            throw new EmailNotVerifiedException();
-        }
 
         userRepository.updateLastLogin(user.getUserId(), LocalDateTime.now());
 
@@ -120,19 +106,6 @@ public class AuthService {
                         .build());
 
         return new JwtTokensDTO(accessToken, refreshToken);
-    }
-
-    @Transactional
-    public void verifyEmail(String token) {
-        String tokenHash = TokenHashUtil.sha256Hex(token);
-        EmailVerificationToken verificationToken = emailVerificationTokenRepository.findByToken(tokenHash)
-                .orElseThrow(() -> new BadCredentialsException("Invalid token"));
-        User user = userRepository.findByIdForUpdate(verificationToken.getUser().getUserId())
-                .orElseThrow(() -> new BadCredentialsException("Invalid token"));
-        if (emailVerificationTokenRepository.consume(tokenHash, LocalDateTime.now()) != 1) {
-            throw new BadCredentialsException("Invalid or expired token");
-        }
-        userRepository.updateVerified(user.getUserId(), true);
     }
 
     @Transactional(dontRollbackOn = InvalidRefreshTokenException.class)
@@ -165,9 +138,6 @@ public class AuthService {
         // Validate JWT signature and claims
         if (!jwtService.validateRefreshToken(refreshToken, userDetails)) {
             throw new InvalidRefreshTokenException("Invalid or expired refresh token");
-        }
-        if (!user.isVerified()) {
-            throw new InvalidRefreshTokenException("Account is not verified");
         }
 
         // Claim exactly once, including when two transactions read the old state.
@@ -206,29 +176,6 @@ public class AuthService {
                         refreshTokenRepository.revokeAllByUserId(token.getUser().getUserId());
                     }
                 });
-    }
-
-    @Transactional
-    public void resendEmail(String email) {
-
-        String normalizedEmail = emailNormalizer.normalize(email);
-
-        userRepository.findByEmailForUpdate(normalizedEmail).ifPresent(user -> {
-            if (user.isVerified()) {
-                // Do not reveal verification status
-                return;
-            }
-
-            LocalDateTime lastSent = user.getLastVerificationEmailSent();
-            if (lastSent != null && lastSent.isAfter(LocalDateTime.now().minusMinutes(cooldownMinutes))) {
-                // Respect cooldown silently without throwing
-                return;
-            }
-
-            emailVerificationService.sendVerificationEmail(user);
-        });
-
-        // Intentionally always return silently to avoid email enumeration
     }
 
     @Transactional

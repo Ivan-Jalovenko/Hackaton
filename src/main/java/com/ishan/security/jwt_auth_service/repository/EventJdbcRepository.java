@@ -44,5 +44,23 @@ public class EventJdbcRepository {
                 .optional();
     }
 
+    public boolean update(long eventId, String name, String description, String helpContact) {
+        return jdbc.sql("""
+                UPDATE events
+                SET event_name = ?,
+                    event_description = COALESCE(?, event_description),
+                    help_contact = COALESCE(?, help_contact)
+                WHERE event_id = ?
+                """)
+                .params(name, description, helpContact, eventId)
+                .update() > 0;
+    }
+
+    public boolean delete(long eventId) {
+        return jdbc.sql("DELETE FROM events WHERE event_id = ?")
+                .param(eventId)
+                .update() > 0;
+    }
+
     public record Event(long eventId, String eventName, String eventDescription, String helpContact) {}
 }

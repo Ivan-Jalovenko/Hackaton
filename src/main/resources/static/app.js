@@ -1,0 +1,561 @@
+let events = [];
+let eventsStatus = 'loading';
+let activeEventId = null;
+let currentRole = 'user';
+let toastTimer;
+const $ = id => document.getElementById(id);
+function escapeHTML(value=''){return String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function formatDate(value,opts={day:'numeric',month:'short',year:'numeric'}){if(!value)return 'Date to be announced';const d=new Date(value+'T12:00:00');return Number.isNaN(d.getTime())?value:new Intl.DateTimeFormat('en-GB',opts).format(d)}
+function initials(name){return name.split(/\s+/).map(x=>x[0]).slice(0,2).join('').toUpperCase()}
+function showToast(message){const el=$('toast');el.textContent=message;el.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),2600)}
+function setRole(role){currentRole=role;document.body.classList.toggle('is-admin',role==='admin');$('roleSelect').value=role;if($('mobileRoleSelect'))$('mobileRoleSelect').value=role;if(activeEventId)renderDetail();}
+// Activities are stored as wall-clock values in UTC, so both helpers read the UTC fields.
+function dayOf(iso){
+  if(!iso)return '';
+  const date=new Date(iso);
+  if(Number.isNaN(date.getTime()))return String(iso).slice(0,10);
+  return date.toISOString().slice(0,10);
+}
+function clockOf(iso){
+  if(!iso)return '';
+  const date=new Date(iso);
+  if(Number.isNaN(date.getTime()))return String(iso).slice(11,16);
+  return date.toISOString().slice(11,16);
+}
+// The API returns activities with ISO timestamps; the UI works with a flat event shape.
+function mapApiEvent(api){
+  const activities=Array.isArray(api.activities)?api.activities:[];
+  const first=activities[0]||null;
+  return {
+    id:String(api.id),
+    name:api.name||'Untitled event',
+    description:api.description||'',
+    help:api.helpContact||'',
+    owner:Boolean(api.owner),
+    venue:first?.location||'To be announced',
+    date:dayOf(first?.timeStart),
+    time:clockOf(first?.timeStart),
+    category:'Event',
+    sessions:activities.map(activity=>({
+      id:String(activity.id),
+      name:activity.name||'Session',
+      type:activity.location||'Session',
+      date:dayOf(activity.timeStart),
+      start:clockOf(activity.timeStart),
+      end:clockOf(activity.timeEnd),
+      room:activity.location||'TBA'
+    })),
+    hosts:(api.people||[]).map(person=>({name:person.name,role:person.role}))
+  };
+}
+async function loadEvents(){
+  eventsStatus='loading';
+  renderHome();
+  const result=await apiRequest('/api/v1/events');
+  eventsStatus=result.ok?'ready':'error';
+  events=result.ok?((result.data||[]).map(mapApiEvent)):[];
+  renderHome();
+  if(activeEventId)renderDetail();
+}
+function renderHome(){
+  const grid=$('eventGrid');
+  if(eventsStatus==='loading'){grid.innerHTML='<div class="empty-state">Loading events…</div>';return;}
+  if(eventsStatus==='error'){grid.innerHTML='<div class="empty-state">Events could not be loaded. Make sure the server and the database are running, then reload the page.</div>';return;}
+  const query=$('searchInput').value.trim().toLowerCase();
+  const filter=$('dateFilter').value;
+  const today=new Date().toISOString().slice(0,10);
+  const shown=events.filter(e=>(e.name+' '+e.description+' '+e.venue+' '+(e.category||'')).toLowerCase().includes(query)&&(filter==='all'||!e.date||e.date>=today));
+  grid.innerHTML=shown.map((e,i)=>`<article class="event-card">
+    <button type="button" class="event-open cover-${(i%4)+1}" data-open="${escapeHTML(e.id)}" aria-label="Open event: ${escapeHTML(e.name)}">
+      <span class="cover-label">${escapeHTML(e.category||'EVENT')}</span>
+      <span class="cover-symbol" aria-hidden="true">${['✳','◈','✦','◎'][i%4]}</span>
+      <span class="cover-date">${escapeHTML(formatDate(e.date,{day:'numeric',month:'long',year:'numeric'}).toUpperCase())}</span>
+      <span class="cover-main">
+        <span class="cover-title">${escapeHTML(e.name)}</span>
+        <span class="cover-facts"><span>◷ ${escapeHTML(e.time||'TBA')}</span><span>⌖ ${escapeHTML(e.venue)}</span></span>
+        <span class="cover-open-hint">View event →</span>
+      </span>
+    </button>
+    ${e.owner?`<button type="button" class="delete-link delete-link-floating" data-delete="${escapeHTML(e.id)}" title="Delete your event">Remove ×</button>`:''}
+  </article>`).join('');
+  if(!shown.length)grid.innerHTML=events.length
+    ? '<div class="empty-state">No events found. Try another search.</div>'
+    : '<div class="empty-state">No events yet. Sign in and use “Create event” to add the first one.</div>';
+}
+function openEvent(id){activeEventId=id;renderDetail();$('homeView').classList.add('hidden');$('detailView').classList.remove('hidden');$('authView').classList.add('hidden');window.scrollTo({top:0,behavior:'smooth'})}
+function renderDetail(){
+  const e=events.find(x=>x.id===activeEventId);
+  if(!e){goHome();return;}
+  $('breadcrumbName').textContent=e.name.toUpperCase();
+  $('detailTitle').textContent=e.name;
+  $('detailDescription').textContent=e.description||'Event information will be announced soon.';
+  $('detailDate').textContent=formatDate(e.date,{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+  $('detailTime').textContent=e.time||'To be announced';
+  $('detailVenue').textContent=e.venue||'Venue to be announced';
+  $('helpLink').href='mailto:'+(e.help||'hello@gather.events');
+  $('helpLink').textContent=(e.help||'hello@gather.events')+' ↗';
+
+  const hosts=(e.hosts||[]).filter(person=>String(person.role||'Host').toLowerCase().includes('host'));
+  const coordinators=(e.hosts||[]).filter(person=>String(person.role||'').toLowerCase().includes('coordinator'));
+  const avatarMarkup=(person,role,index)=>`<button type="button" class="person-avatar-button ${role==='Host'?'host-avatar-button':'coordinator-avatar-button'}" data-person-name="${escapeHTML(person.name)}" data-person-role="${escapeHTML(role)}" aria-label="Show details for ${escapeHTML(person.name)}" title="Show profile"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"></circle><path d="M5 20c.7-4 3-6 7-6s6.3 2 7 6"></path></svg><span class="sr-only">${escapeHTML(person.name)}</span></button>`;
+  $('hostList').innerHTML=hosts.map((person,index)=>avatarMarkup(person,'Host',index)).join('')||'<span class="team-empty">Hosts will be announced soon.</span>';
+  $('coordinatorList').innerHTML=coordinators.map((person,index)=>avatarMarkup(person,'Coordinator',index)).join('')||'<span class="team-empty">Coordinators will be announced soon.</span>';
+
+  const sessions=e.sessions||[];
+  $('scheduleRows').innerHTML=sessions.map((s,index)=>`<tr class="schedule-table-row schedule-tone-${index%4}">
+    <td class="activity-cell"><strong>${escapeHTML(s.name)}</strong><span>${escapeHTML(s.type||'Session')}</span></td>
+    <td>${escapeHTML(formatDate(s.date,{day:'numeric',month:'short'}))}</td>
+    <td class="table-time">${escapeHTML(s.start||'TBA')}<span>${escapeHTML(s.end||'')}</span></td>
+    <td><span class="room-tag">${escapeHTML(s.room||'TBA')}</span></td>
+    <td class="admin-table-col">${currentRole==='admin'?`<button class="row-delete" data-remove-session="${escapeHTML(s.id)}" title="Remove session" aria-label="Remove ${escapeHTML(s.name)}">×</button>`:''}</td>
+  </tr>`).join('');
+  $('emptySchedule').classList.toggle('hidden',sessions.length>0);
+  if(currentRole==='admin')$('detailDescription').title='Admin preview';
+}
+function goHome(){activeEventId=null;$('detailView').classList.add('hidden');$('authView').classList.add('hidden');$('homeView').classList.remove('hidden');window.scrollTo({top:0,behavior:'smooth'});renderHome()}
+const CREATE_FORM_HTML=$('eventForm').innerHTML;
+function showModal(){
+  closeMobileMenu();
+  if(!activeProfile()){showAuth('login');setNotice('loginNotice','Sign in to create and manage events.','error');return;}
+  setRole('admin');
+  const form=$('eventForm');form.innerHTML=CREATE_FORM_HTML;form.dataset.mode='create';form.onsubmit=null;
+  $('modalTitle').textContent='Create an event';$('eventModal').classList.remove('hidden');
+  form.reset();form.elements.date.value=new Date().toISOString().slice(0,10);form.elements.time.value='09:00';form.elements.name.focus();
+}
+function closeModal(){$('eventModal').classList.add('hidden')}
+async function deleteEvent(id){
+  const e=events.find(x=>x.id===id);
+  if(!e||!e.owner)return;
+  if(!confirm(`Remove “${e.name}” from the catalogue?`))return;
+  const result=await apiRequest('/api/v1/events/'+encodeURIComponent(id),{method:'DELETE'});
+  if(!result.ok){showToast(result.message||'The event could not be removed.');return;}
+  goHome();await loadEvents();showToast('Your event was removed.');
+}
+$('eventGrid').addEventListener('click',ev=>{const open=ev.target.closest('[data-open]');const del=ev.target.closest('[data-delete]');if(open){closeMobileMenu();openEvent(open.dataset.open);}if(del)deleteEvent(del.dataset.delete)});
+$('scheduleRows').addEventListener('click',async ev=>{
+  const btn=ev.target.closest('[data-remove-session]');
+  if(!btn||currentRole!=='admin'||!activeEventId)return;
+  const result=await apiRequest('/api/v1/events/'+encodeURIComponent(activeEventId)+
+    '/activities/'+encodeURIComponent(btn.dataset.removeSession),{method:'DELETE'});
+  if(!result.ok){showToast(result.message||'The session could not be removed.');return;}
+  await loadEvents();renderDetail();showToast('Session removed.');
+});
+const createEventButton=$('createEventBtn');if(createEventButton)createEventButton.addEventListener('click',showModal);$('closeModal').addEventListener('click',closeModal);$('cancelModal').addEventListener('click',closeModal);$('eventModal').addEventListener('click',e=>{if(e.target===$('eventModal'))closeModal()});
+$('eventForm').addEventListener('submit',async event=>{
+  event.preventDefault();
+  if(event.currentTarget.dataset.mode!=='create')return;
+  const form=event.currentTarget;
+  const data=new FormData(form);
+  const submit=form.querySelector('button[type="submit"]');
+  setBusy(submit,true);
+  const result=await apiRequest('/api/v1/events',{method:'POST',body:{
+    name:String(data.get('name')||'').trim(),
+    description:String(data.get('description')||'').trim(),
+    venue:String(data.get('venue')||'').trim(),
+    date:String(data.get('date')||''),
+    time:String(data.get('time')||'')
+  }});
+  setBusy(submit,false);
+  if(!result.ok){
+    showToast(result.status===401||result.status===403
+      ? 'Sign in with the account that should host this event.'
+      : result.message||'The event could not be created.');
+    return;
+  }
+  const createdId=String(result.data?.id||'');
+  closeModal();
+  await loadEvents();
+  if(createdId)openEvent(createdId);
+  showToast('Event created and saved to the database.');
+});
+$('searchInput').addEventListener('input',renderHome);$('dateFilter').addEventListener('change',renderHome);$('roleSelect').addEventListener('change',e=>{setRole(e.target.value);showToast(e.target.value==='admin'?'Admin tools enabled.':'User view enabled.');});$('backHome').addEventListener('click',goHome);
+// Mobile navigation: a dedicated menu is shown on phone-sized screens.
+function closeMobileMenu(){const menu=$('mobileMenu');const toggle=$('mobileMenuToggle');if(!menu||!toggle)return;menu.classList.add('hidden');toggle.setAttribute('aria-expanded','false');toggle.setAttribute('aria-label','Open menu');}
+function toggleMobileMenu(){const menu=$('mobileMenu');const toggle=$('mobileMenuToggle');const willOpen=menu.classList.contains('hidden');menu.classList.toggle('hidden',!willOpen);toggle.setAttribute('aria-expanded',String(willOpen));toggle.setAttribute('aria-label',willOpen?'Close menu':'Open menu');}
+$('mobileMenuToggle').addEventListener('click',toggleMobileMenu);
+$('mobileMenuClose').addEventListener('click',closeMobileMenu);
+$('mobileMenu').addEventListener('click',event=>{const action=event.target.closest('[data-mobile-action]')?.dataset.mobileAction;if(!action)return;closeMobileMenu();if(action==='home'){goHome();$('eventsSectionAnchor')?.scrollIntoView({behavior:'smooth',block:'start'});}if(action==='create')showModal();if(action==='account')showAuth('choice');});
+$('mobileRoleSelect').addEventListener('change',event=>{setRole(event.target.value);closeMobileMenu();showToast(event.target.value==='admin'?'Admin tools enabled.':'User view enabled.');});
+document.addEventListener('click',event=>{const menu=$('mobileMenu');const toggle=$('mobileMenuToggle');if(!menu.classList.contains('hidden')&&!menu.contains(event.target)&&!toggle.contains(event.target))closeMobileMenu();});
+document.addEventListener('keydown',event=>{if(event.key==='Escape')closeMobileMenu();});$('brandHome').addEventListener('click',e=>{e.preventDefault();goHome()});$('copyLinkBtn').addEventListener('click',async()=>{const url=location.href.split('#')[0]+'#'+activeEventId;try{await navigator.clipboard.writeText(url);showToast('Event link copied.')}catch{showToast('Copy is unavailable in this browser.')}});
+// Admin quick-edit panel: opens from the gear button displayed in admin mode.
+function addAdminTools(){const top=$('detailTitle').parentElement;const gear=document.createElement('button');gear.className='gear-button';gear.id='adminGear';gear.type='button';gear.title='Edit event';gear.textContent='⚙';top.appendChild(gear);gear.addEventListener('click',openAdminEditor)}
+function openAdminEditor(){
+  const e=events.find(x=>x.id===activeEventId);
+  if(!e)return;
+  const form=$('eventForm');
+  form.dataset.mode='edit';
+  $('modalTitle').textContent='Manage event';
+  form.innerHTML=`<label>Event name<input name="name" required maxlength="70" value="${escapeHTML(e.name)}"></label>
+    <label>Description<textarea name="description" rows="3">${escapeHTML(e.description)}</textarea></label>
+    <div class="form-row"><label>Date<input name="date" type="date" required value="${escapeHTML(e.date)}"></label><label>Start time<input name="time" type="time" required value="${escapeHTML(e.time)}"></label></div>
+    <label>Venue<input name="venue" required value="${escapeHTML(e.venue)}"></label>
+    <div class="admin-session-editor"><div class="eyebrow">ADD A SCHEDULE SESSION</div>
+      <label>Session name<input name="sessionName" placeholder="e.g. Opening keynote"></label>
+      <div class="form-row"><label>Session date<input name="sessionDate" type="date" value="${escapeHTML(e.date)}"></label><label>Room<input name="room" placeholder="Room name"></label></div>
+      <div class="form-row"><label>Start<input name="start" type="time" value="09:00"></label><label>End<input name="end" type="time" value="10:00"></label></div>
+    </div>
+    <div class="modal-actions"><button type="button" class="button button-ghost" id="cancelEdit">Cancel</button><button type="submit" class="button button-primary">Save changes →</button></div>`;
+  const resetForm=()=>{closeModal();form.onsubmit=null;form.dataset.mode='create';form.innerHTML=CREATE_FORM_HTML;};
+  form.onsubmit=async ev=>{
+    ev.preventDefault();
+    const data=new FormData(form);
+    const submit=form.querySelector('button[type="submit"]');
+    const body={
+      name:String(data.get('name')||'').trim(),
+      description:String(data.get('description')||'').trim(),
+      venue:String(data.get('venue')||'').trim(),
+      date:String(data.get('date')||''),
+      time:String(data.get('time')||'')
+    };
+    setBusy(submit,true);
+    const saved=await apiRequest('/api/v1/events/'+encodeURIComponent(e.id),{method:'PUT',body});
+    if(!saved.ok){setBusy(submit,false);showToast(saved.message||'The event could not be saved.');return;}
+    const sessionName=String(data.get('sessionName')||'').trim();
+    if(sessionName){
+      const activity=await apiRequest('/api/v1/events/'+encodeURIComponent(e.id)+'/activities',{method:'POST',body:{
+        name:sessionName,
+        location:String(data.get('room')||'').trim()||'To be announced',
+        date:String(data.get('sessionDate')||body.date),
+        start:String(data.get('start')||'09:00'),
+        end:String(data.get('end')||'')
+      }});
+      if(!activity.ok){setBusy(submit,false);showToast(activity.message||'The session could not be added.');return;}
+    }
+    setBusy(submit,false);
+    resetForm();
+    await loadEvents();
+    renderDetail();
+    showToast(sessionName?'Event and session saved to the database.':'Event details saved to the database.');
+  };
+  $('eventModal').classList.remove('hidden');
+  $('cancelEdit').addEventListener('click',resetForm);
+  form.elements.name.focus();
+}
+const originalRenderDetail=renderDetail;
+renderDetail=function(){
+  originalRenderDetail();
+  const old=$('adminGear');
+  if(old)old.remove();
+  if(currentRole==='admin'&&activeEventId){
+    const heading=$('detailTitle').parentElement;
+    const gear=document.createElement('button');
+    gear.className='gear-button';gear.id='adminGear';gear.type='button';gear.title='Edit event';gear.setAttribute('aria-label','Edit event');gear.textContent='⚙';
+    heading.appendChild(gear);
+    gear.addEventListener('click',openAdminEditor);
+  }
+};
+
+function openPersonModal(name,role){
+  const normalRole=role==='Coordinator'?'EVENT COORDINATOR':'EVENT HOST';
+  $('personRole').textContent=normalRole;
+  $('personName').textContent=name;
+  $('personAvatar').textContent=initials(name);
+  $('personDescription').textContent=role==='Coordinator'
+    ? 'Coordinates the event programme and helps organise the event activities.'
+    : 'Welcomes participants and represents the event team during the programme.';
+  $('personModal').classList.remove('hidden');
+}
+function closePersonModal(){$('personModal').classList.add('hidden');}
+$('hostList').addEventListener('click',event=>{const button=event.target.closest('[data-person-name]');if(button)openPersonModal(button.dataset.personName,button.dataset.personRole);});
+$('coordinatorList').addEventListener('click',event=>{const button=event.target.closest('[data-person-name]');if(button)openPersonModal(button.dataset.personName,button.dataset.personRole);});
+$('closePersonModal').addEventListener('click',closePersonModal);
+$('personModal').addEventListener('click',event=>{if(event.target===$('personModal'))closePersonModal();});
+document.addEventListener('keydown',event=>{if(event.key==='Escape'){closeMobileMenu();closePersonModal();}});
+
+
+// Authentication is handled by the Spring Boot API on this origin, so the
+// HttpOnly refresh cookie stays first-party. Only the short-lived access token
+// is kept in this tab.
+const ACCESS_TOKEN_KEY = 'gather_access_token_v1';
+const PROFILE_KEY = 'gather_profile_v1';
+const normalizeEmail = value => String(value || '').trim().toLowerCase();
+let accessToken = readStoredToken();
+
+function readStoredToken() {
+  try { return sessionStorage.getItem(ACCESS_TOKEN_KEY) || ''; } catch { return ''; }
+}
+function storeAccessToken(token) {
+  accessToken = token || '';
+  try {
+    if (accessToken) sessionStorage.setItem(ACCESS_TOKEN_KEY, accessToken);
+    else sessionStorage.removeItem(ACCESS_TOKEN_KEY);
+  } catch { /* private mode: keep the token in memory only */ }
+}
+function readProfile() {
+  try { return JSON.parse(localStorage.getItem(PROFILE_KEY) || 'null'); } catch { return null; }
+}
+function storeProfile(profile) {
+  try { localStorage.setItem(PROFILE_KEY, JSON.stringify(profile)); } catch { /* ignore */ }
+}
+function decodeJwtPayload(token) {
+  try {
+    const segment = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = segment.padEnd(segment.length + (4 - segment.length % 4) % 4, '=');
+    const bytes = Uint8Array.from(atob(padded), character => character.charCodeAt(0));
+    return JSON.parse(new TextDecoder().decode(bytes));
+  } catch { return null; }
+}
+function readCookie(name) {
+  return document.cookie.split('; ').reduce((found, part) => {
+    const index = part.indexOf('=');
+    return index > -1 && part.slice(0, index) === name ? decodeURIComponent(part.slice(index + 1)) : found;
+  }, '');
+}
+async function csrfToken() {
+  try {
+    const response = await fetch('/api/v1/auth/csrf', { credentials: 'include' });
+    const payload = await response.json();
+    return payload?.data?.token || readCookie('XSRF-TOKEN');
+  } catch { return readCookie('XSRF-TOKEN'); }
+}
+async function apiRequest(path, { method = 'GET', body, csrf = false } = {}) {
+  const headers = {};
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  if (accessToken) headers.Authorization = 'Bearer ' + accessToken;
+  if (csrf) headers['X-XSRF-TOKEN'] = await csrfToken();
+  let response;
+  try {
+    response = await fetch(path, {
+      method,
+      headers,
+      credentials: 'include',
+      body: body === undefined ? undefined : JSON.stringify(body)
+    });
+  } catch {
+    return { ok: false, status: 0, message: 'Cannot reach the server. Make sure the application is running.' };
+  }
+  let payload = null;
+  try { payload = await response.json(); } catch { /* empty or non-JSON body */ }
+  return {
+    ok: response.ok,
+    status: response.status,
+    message: payload?.message || '',
+    data: payload?.data ?? null
+  };
+}
+function setBusy(button, busy) {
+  if (!button) return;
+  button.disabled = busy;
+  button.setAttribute('aria-busy', String(busy));
+}
+function setNotice(id, message, kind) {
+  const element = $(id);
+  if (!element) return;
+  element.textContent = message || '';
+  element.classList.toggle('hidden', !message);
+  element.classList.toggle('is-error', kind === 'error');
+  element.classList.toggle('is-success', kind === 'success');
+}
+function setAuthPage(page) {
+  const panels = {
+    choice: 'authChoice',
+    login: 'loginPanel',
+    signup: 'signupPanel',
+    reset: 'resetPanel',
+    newPassword: 'newPasswordPanel',
+    account: 'accountPanel'
+  };
+  Object.entries(panels).forEach(([name, id]) => $(id)?.classList.toggle('hidden', name !== page));
+  $('authView').classList.remove('hidden');
+  $('homeView').classList.add('hidden');
+  $('detailView').classList.add('hidden');
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+function activeProfile() {
+  const payload = accessToken ? decodeJwtPayload(accessToken) : null;
+  const stored = readProfile();
+  const email = payload?.sub || stored?.email || '';
+  return email ? { email, name: stored?.email === email ? stored?.name || '' : '' } : null;
+}
+function syncAccountButtonLabel() {
+  const button = $('accountButton');
+  if (!button) return;
+  const signedIn = Boolean(activeProfile());
+  button.textContent = signedIn ? 'Account' : 'Login';
+  button.setAttribute('aria-label', signedIn ? 'Open account options' : 'Open Login and Sign up');
+}
+function showAuth(page = 'choice') {
+  closeMobileMenu();
+  activeEventId = null;
+  setAuthPage(page);
+  syncAccountButtonLabel();
+}
+function showAccountPanel() {
+  const profile = activeProfile();
+  $('accountPanelName').textContent = profile?.name ? profile.name : 'You are signed in';
+  $('accountPanelEmail').textContent = profile?.email || '';
+  setAuthPage('account');
+  syncAccountButtonLabel();
+}
+function clearSession() {
+  storeAccessToken('');
+  try { localStorage.removeItem(PROFILE_KEY); } catch { /* ignore */ }
+  syncAccountButtonLabel();
+}
+
+$('accountButton').addEventListener('click', () => {
+  if (activeProfile()) showAccountPanel();
+  else showAuth('choice');
+});
+$('authBackHome').addEventListener('click', goHome);
+$('goLogin').addEventListener('click', () => setAuthPage('login'));
+$('goSignup').addEventListener('click', () => setAuthPage('signup'));
+$('loginToSignup').addEventListener('click', () => setAuthPage('signup'));
+$('signupToLogin').addEventListener('click', () => setAuthPage('login'));
+$('resetBackToLogin').addEventListener('click', () => setAuthPage('login'));
+$('newPasswordBackToLogin').addEventListener('click', () => setAuthPage('login'));
+$('accountGoHome').addEventListener('click', goHome);
+$('forgotPasswordBtn').addEventListener('click', () => {
+  $('resetForm').elements.email.value = normalizeEmail($('loginForm').elements.email.value);
+  setNotice('loginNotice', '');
+  setAuthPage('reset');
+});
+
+$('signupForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const data = new FormData(form);
+  const name = String(data.get('name') || '').trim();
+  const email = normalizeEmail(data.get('email'));
+  const password = String(data.get('password') ?? '');
+  const confirm = String(data.get('confirmPassword') ?? '');
+  const submit = form.querySelector('button[type="submit"]');
+  setNotice('signupNotice', '');
+  if (password !== confirm) { setNotice('signupNotice', 'Your passwords do not match.', 'error'); return; }
+  setBusy(submit, true);
+  const result = await apiRequest('/api/v1/auth/register', { method: 'POST', body: { email, name, password } });
+  setBusy(submit, false);
+  if (result.ok) {
+    storeProfile({ email, name });
+    form.reset();
+    setNotice('signupNotice',
+      'Account created. You can log in now with ' + email + '.', 'success');
+    return;
+  }
+  if (result.status === 409) {
+    setNotice('signupNotice', 'This email already has an account. Try logging in instead.', 'error');
+    return;
+  }
+  setNotice('signupNotice', result.message || 'Registration failed. Check the form and try again.', 'error');
+});
+
+$('loginForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const data = new FormData(form);
+  const email = normalizeEmail(data.get('email'));
+  const password = String(data.get('password') ?? '');
+  const submit = form.querySelector('button[type="submit"]');
+  setNotice('loginNotice', '');
+  setBusy(submit, true);
+  const result = await apiRequest('/api/v1/auth/login', { method: 'POST', body: { email, password } });
+  setBusy(submit, false);
+  if (result.ok) {
+    storeAccessToken(result.data?.accessToken);
+    storeProfile({ email, name: readProfile()?.email === email ? readProfile()?.name || '' : '' });
+    form.reset();
+    await loadEvents();
+    showAccountPanel();
+    showToast('Welcome back!');
+    return;
+  }
+  if (result.status === 401) {
+    setNotice('loginNotice', 'Wrong email or password. Use “Forgot password?” if you need a reset link.', 'error');
+    return;
+  }
+  setNotice('loginNotice', result.message || 'Login failed. Try again.', 'error');
+});
+
+$('resetForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const email = normalizeEmail(new FormData(form).get('email'));
+  const submit = form.querySelector('button[type="submit"]');
+  setBusy(submit, true);
+  const result = await apiRequest('/api/v1/auth/forgot-password', { method: 'POST', body: { email } });
+  setBusy(submit, false);
+  setNotice('loginNotice', result.ok
+    ? 'If the address exists, a reset link was printed in the server console.'
+    : result.message || 'The reset link could not be requested. Try again shortly.',
+    result.ok ? 'success' : 'error');
+  form.reset();
+  setAuthPage('login');
+});
+
+$('newPasswordForm').addEventListener('submit', async event => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const data = new FormData(form);
+  const token = String(data.get('token') || '').trim();
+  const newPassword = String(data.get('password') ?? '');
+  const confirm = String(data.get('confirmPassword') ?? '');
+  const submit = form.querySelector('button[type="submit"]');
+  if (newPassword !== confirm) { showToast('Your new passwords do not match.'); return; }
+  setBusy(submit, true);
+  const result = await apiRequest('/api/v1/auth/reset-password', { method: 'POST', body: { token, newPassword } });
+  setBusy(submit, false);
+  if (result.ok) {
+    form.reset();
+    setNotice('loginNotice', 'Password updated. You can log in with the new password.', 'success');
+    clearQueryParams();
+    setAuthPage('login');
+    return;
+  }
+  showToast(result.status === 401
+    ? 'This reset link is invalid or has expired. Request a new one.'
+    : result.message || 'The password could not be updated.');
+});
+
+$('accountLogout').addEventListener('click', async () => {
+  await apiRequest('/api/v1/auth/logout', { method: 'POST', csrf: true });
+  clearSession();
+  goHome();
+  await loadEvents();
+  showToast('You have been logged out.');
+});
+
+function clearQueryParams() {
+  if (!AUTH_ENTRY_ROUTES.includes(location.pathname) && !location.search) return;
+  history.replaceState({}, document.title, '/');
+}
+const AUTH_ENTRY_ROUTES = ['/reset-password'];
+
+async function handleResetLink(token) {
+  setAuthPage('newPassword');
+  $('newPasswordForm').elements.token.value = token;
+  const check = await apiRequest('/api/v1/auth/reset-password/validate?token=' + encodeURIComponent(token));
+  if (!check.ok || check.data?.used) {
+    showToast('This reset link is invalid or has expired. Request a new one.');
+    setAuthPage('reset');
+  }
+}
+
+async function refreshAccessToken() {
+  const result = await apiRequest('/api/v1/auth/refresh', { method: 'POST', csrf: true });
+  if (result.ok && result.data?.accessToken) {
+    storeAccessToken(result.data.accessToken);
+    return true;
+  }
+  clearSession();
+  return false;
+}
+
+async function bootstrapAuth() {
+  const token = new URLSearchParams(location.search).get('token');
+  if (location.pathname === '/reset-password' && token) {
+    await handleResetLink(token);
+    clearQueryParams();
+    return;
+  }
+  const payload = accessToken ? decodeJwtPayload(accessToken) : null;
+  const stillValid = payload?.exp && payload.exp * 1000 > Date.now() + 30000;
+  if (!stillValid && readProfile()) await refreshAccessToken();
+  syncAccountButtonLabel();
+}
+
+syncAccountButtonLabel();
+renderHome();
+setRole('user');
+loadEvents();
+bootstrapAuth();

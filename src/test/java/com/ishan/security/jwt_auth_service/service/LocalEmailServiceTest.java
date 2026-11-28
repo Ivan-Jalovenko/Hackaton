@@ -4,7 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.thymeleaf.TemplateEngine;
@@ -19,15 +23,33 @@ class LocalEmailServiceTest {
             .withPropertyValues("app.security.token.expiry-minutes=15", "spring.application.name=Test");
 
     @Test
-    void neonProfilePrintsLinksWithoutUsingSmtp() {
-        contextRunner.withPropertyValues("spring.profiles.active=neon").run(context -> {
-            assertThat(context).hasSingleBean(EmailService.class);
-            EmailService service = context.getBean(EmailService.class);
-            assertThat(service).isExactlyInstanceOf(LocalEmailService.class);
-            service.sendVerificationEmail("local@example.com", "Local User", "http://localhost:8080/verify?token=local");
-            service.sendPasswordResetEmail("local@example.com", "Local User", "http://localhost:3000/reset?token=local");
-            verifyNoInteractions(sender, templates);
-        });
+    void neonProfilePrintsLinksWithoutUsingSmtp(@TempDir Path tempDir) {
+        contextRunner
+                .withPropertyValues("spring.profiles.active=neon",
+                        "app.local-email.file=" + tempDir.resolve("local-emails.log"))
+                .run(context -> {
+                    assertThat(context).hasSingleBean(EmailService.class);
+                    EmailService service = context.getBean(EmailService.class);
+                    assertThat(service).isExactlyInstanceOf(LocalEmailService.class);
+                    service.sendPasswordResetEmail("local@example.com", "Local User",
+                            "http://localhost:3000/reset?token=local");
+                    verifyNoInteractions(sender, templates);
+                });
+    }
+
+    @Test
+    void localLinksAreAppendedToTheLinkFile(@TempDir Path tempDir) {
+        Path linkFile = tempDir.resolve("local-emails.log");
+        contextRunner
+                .withPropertyValues("spring.profiles.active=neon", "app.local-email.file=" + linkFile)
+                .run(context -> {
+                    EmailService service = context.getBean(EmailService.class);
+                    service.sendPasswordResetEmail("local@example.com", "Local User",
+                            "http://localhost:8080/reset-password?token=def");
+
+                    assertThat(Files.readAllLines(linkFile)).containsExactly(
+                            "reset password for local@example.com: http://localhost:8080/reset-password?token=def");
+                });
     }
 
     @Test

@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
   <div class="app-shell">
@@ -41,7 +41,7 @@
       <section id="homeView" class="view">
         <section class="events-section" id="eventsSectionAnchor">
           <div class="section-heading"><div><h2>Find your next event</h2><p class="section-subtitle">Everything you need to know before you arrive.</p></div></div>
-          <div class="toolbar"><div class="search-wrap"><span>⌕</span><input id="searchInput" type="search" placeholder="Search events..." /></div><select id="dateFilter" class="filter-select"><option value="all">All dates</option><option value="upcoming">Upcoming</option></select><div class="view-note"><span class="status-dot"></span> Open for registration</div></div>
+          <div class="toolbar"><div class="search-wrap"><span>⌕</span><input id="searchInput" type="search" placeholder="Search events..." /></div><select id="dateFilter" class="filter-select"><option value="all">All dates</option><option value="upcoming">Upcoming</option></select><button class="button button-primary" id="createEventBtn" type="button">Create event +</button><div class="view-note"><span class="status-dot"></span> Open for registration</div></div>
           <div id="eventGrid" class="event-grid"></div>
         </section>
         <footer class="footer"><span>© 2027 Gather Events</span><span>One link. The whole experience.</span><a href="mailto:hello@gather.events">Need help? Contact us ↗</a></footer>
@@ -137,11 +137,12 @@
           <p class="auth-lead">Log in to continue your Gather experience.</p>
           <form id="loginForm" class="auth-form">
             <label>Email address<input name="email" type="email" autocomplete="email" placeholder="you@example.com" required></label>
-            <label>Password<input name="password" type="password" autocomplete="current-password" placeholder="Enter your password" required minlength="6"></label>
+            <label>Password<input name="password" type="password" autocomplete="current-password" placeholder="Enter your password" required></label>
             <div class="auth-forgot-row"><button type="button" class="auth-inline-link" id="forgotPasswordBtn">Forgot password?</button></div>
             <button type="submit" class="button button-primary auth-submit">Log in <span>→</span></button>
           </form>
           <p class="auth-switch-copy">New to Gather? <button type="button" class="auth-inline-link" id="loginToSignup">Create an account</button></p>
+          <p class="auth-recovery-note hidden" id="loginNotice"></p>
           <a class="auth-help-link" href="mailto:hello@gather.events">Help with login ↗</a>
         </section>
 
@@ -153,11 +154,13 @@
           <form id="signupForm" class="auth-form">
             <label>Full name<input name="name" type="text" autocomplete="name" placeholder="Your name" required maxlength="70"></label>
             <label>Email address<input name="email" type="email" autocomplete="email" placeholder="you@example.com" required></label>
-            <label>Password<input name="password" type="password" autocomplete="new-password" placeholder="At least 6 characters" required minlength="6"></label>
-            <label>Confirm password<input name="confirmPassword" type="password" autocomplete="new-password" placeholder="Enter your password again" required minlength="6"></label>
+            <label>Password<input name="password" type="password" autocomplete="new-password" placeholder="At least 8 characters" required minlength="8" maxlength="72"></label>
+            <p class="auth-field-hint">Use at least 8 characters with an uppercase letter, a lowercase letter, a number and a special character.</p>
+            <label>Confirm password<input name="confirmPassword" type="password" autocomplete="new-password" placeholder="Enter your password again" required minlength="8" maxlength="72"></label>
             <button type="submit" class="button button-primary auth-submit">Create account <span>→</span></button>
           </form>
           <p class="auth-switch-copy">Already have an account? <button type="button" class="auth-inline-link" id="signupToLogin">Log in</button></p>
+          <p class="auth-recovery-note hidden" id="signupNotice"></p>
           <a class="auth-help-link" href="mailto:hello@gather.events">Need help? Contact us ↗</a>
         </section>
 
@@ -165,15 +168,39 @@
           <div class="auth-brand-mark">g</div>
           <div class="eyebrow">ACCOUNT RECOVERY</div>
           <h1>Reset your password</h1>
-          <p class="auth-lead">Enter the email saved in this browser and choose a new password.</p>
+          <p class="auth-lead">Enter your account email and we will send you a secure reset link.</p>
           <form id="resetForm" class="auth-form">
             <label>Email address<input name="email" type="email" autocomplete="email" placeholder="you@example.com" required></label>
-            <label>New password<input name="password" type="password" autocomplete="new-password" placeholder="At least 6 characters" required minlength="6"></label>
-            <label>Confirm new password<input name="confirmPassword" type="password" autocomplete="new-password" placeholder="Enter the new password again" required minlength="6"></label>
+            <button type="submit" class="button button-primary auth-submit">Send reset link <span>→</span></button>
+          </form>
+          <p class="auth-recovery-note">For security, the same confirmation is shown whether or not the email exists. The reset link is valid for 15 minutes.</p>
+          <p class="auth-switch-copy"><button type="button" class="auth-inline-link" id="resetBackToLogin">Back to login</button></p>
+        </section>
+
+        <section id="newPasswordPanel" class="auth-panel auth-form-panel hidden">
+          <div class="auth-brand-mark">g</div>
+          <div class="eyebrow">CHOOSE A NEW PASSWORD</div>
+          <h1>Set a new password</h1>
+          <p class="auth-lead">Pick a password you have not used before for this account.</p>
+          <form id="newPasswordForm" class="auth-form">
+            <input type="hidden" name="token" id="newPasswordToken">
+            <label>New password<input name="password" type="password" autocomplete="new-password" placeholder="At least 8 characters" required minlength="8" maxlength="72"></label>
+            <p class="auth-field-hint">Use at least 8 characters with an uppercase letter, a lowercase letter, a number and a special character.</p>
+            <label>Confirm new password<input name="confirmPassword" type="password" autocomplete="new-password" placeholder="Enter the new password again" required minlength="8" maxlength="72"></label>
             <button type="submit" class="button button-primary auth-submit">Update password <span>→</span></button>
           </form>
-          <p class="auth-recovery-note">This recovery is for the local hackathon demo only. It does not verify email ownership. A production version must use a secure email reset link.</p>
-          <p class="auth-switch-copy"><button type="button" class="auth-inline-link" id="resetBackToLogin">Back to login</button></p>
+          <p class="auth-switch-copy"><button type="button" class="auth-inline-link" id="newPasswordBackToLogin">Back to login</button></p>
+        </section>
+
+        <section id="accountPanel" class="auth-panel auth-form-panel hidden">
+          <div class="auth-brand-mark">g</div>
+          <div class="eyebrow">YOUR GATHER ACCOUNT</div>
+          <h1 id="accountPanelName">Signed in</h1>
+          <p class="auth-lead" id="accountPanelEmail"></p>
+          <div class="auth-choice-actions">
+            <button type="button" class="button button-primary auth-main-button" id="accountGoHome">Browse events <span>→</span></button>
+            <button type="button" class="button button-outline auth-main-button" id="accountLogout">Log out <span>↩</span></button>
+          </div>
         </section>
 
         <div class="auth-footnote">By continuing, you agree to use Gather respectfully and keep your account details safe.</div>
@@ -182,7 +209,7 @@
     </main>
   </div>
 
-  <div id="eventModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><div class="modal"><div class="modal-heading"><div><div class="eyebrow">START SOMETHING GREAT</div><h2 id="modalTitle">Create an event</h2></div><button class="icon-button" id="closeModal" aria-label="Close">×</button></div><form id="eventForm"><label>Event name<input name="name" required maxlength="70" placeholder="e.g. Creative Tech Meetup" /></label><label>Short description<textarea name="description" required rows="3" placeholder="What is this event about?"></textarea></label><div class="form-row"><label>Date<input name="date" type="date" required /></label><label>Start time<input name="time" type="time" required value="09:00" /></label></div><label>Venue<input name="venue" required placeholder="Building, room or address" /></label><label>Category<select name="category"><option>Conference</option><option>Workshop</option><option>Meetup</option><option>Networking</option></select></label><div class="modal-actions"><button type="button" class="button button-ghost" id="cancelModal">Cancel</button><button type="submit" class="button button-primary">Create event →</button></div></form></div></div>
+  <div id="eventModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><div class="modal"><div class="modal-heading"><div><div class="eyebrow">START SOMETHING GREAT</div><h2 id="modalTitle">Create an event</h2></div><button class="icon-button" id="closeModal" aria-label="Close">×</button></div><form id="eventForm"><label>Event name<input name="name" required maxlength="70" placeholder="e.g. Creative Tech Meetup" /></label><label>Short description<textarea name="description" required rows="3" placeholder="What is this event about?"></textarea></label><div class="form-row"><label>Date<input name="date" type="date" required /></label><label>Start time<input name="time" type="time" required value="09:00" /></label></div><label>Venue<input name="venue" required placeholder="Building, room or address" /></label><div class="modal-actions"><button type="button" class="button button-ghost" id="cancelModal">Cancel</button><button type="submit" class="button button-primary">Create event →</button></div></form></div></div>
   <div id="personModal" class="person-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="personName">
     <div class="person-dialog">
       <button type="button" class="person-modal-close" id="closePersonModal" aria-label="Close profile">×</button>
@@ -194,6 +221,6 @@
     </div>
   </div>
   <div id="toast" class="toast" role="status"></div>
-  <script src="app.js"></script>
+  <script src="/app.js"></script>
 </body>
 </html>

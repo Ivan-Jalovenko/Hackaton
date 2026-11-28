@@ -45,6 +45,17 @@ class AuthControllerSecurityTest {
     @MockitoBean CustomUserDetailsService userDetailsService;
 
     @Test
+    void frontendAssetsAndEmailLinkRoutesArePublic() throws Exception {
+        // The static page is served by the classpath resource; the SPA routes are unmapped in
+        // this slice. Either way the request must reach the chain anonymously, never a 401/403.
+        mvc.perform(get("/index.html")).andExpect(status().isOk());
+        for (String path : List.of("/app.js", "/styles.css", "/reset-password")) {
+            int status = mvc.perform(get(path)).andReturn().getResponse().getStatus();
+            assertThat(status).as(path).isNotIn(401, 403);
+        }
+    }
+
+    @Test
     void registrationRemainsPublicAndReturnsCreated() throws Exception {
         when(authService.registerUser(anyString(), anyString(), anyString()))
                 .thenReturn(new RegisterResponseDTO("user@example.com", "User"));
