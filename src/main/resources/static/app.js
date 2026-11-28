@@ -32,6 +32,7 @@ function mapApiEvent(api){
     description:api.description||'',
     help:api.helpContact||'',
     owner:Boolean(api.owner),
+    joined:Boolean(api.joined),
     venue:first?.location||'To be announced',
     date:dayOf(first?.timeStart),
     time:clockOf(first?.timeStart),
@@ -76,13 +77,15 @@ function renderHome(){
         <span class="cover-open-hint">View event →</span>
       </span>
     </button>
-    ${e.owner?`<button type="button" class="delete-link delete-link-floating" data-delete="${escapeHTML(e.id)}" title="Delete your event">Remove ×</button>`:''}
+    ${e.owner
+      ? `<button type="button" class="delete-link delete-link-floating" data-delete="${escapeHTML(e.id)}" title="Delete this event for everyone">Delete ×</button>`
+      : `<button type="button" class="delete-link delete-link-floating" data-leave="${escapeHTML(e.id)}" title="Remove this event from your list">Remove ×</button>`}
   </article>`).join('');
   if(!shown.length)grid.innerHTML=events.length
     ? '<div class="empty-state">No events found. Try another search.</div>'
     : activeProfile()
-      ? '<div class="empty-state">You have no events yet. Use “Create event” to add your first one.</div>'
-      : '<div class="empty-state">Sign in to see the events you created.</div>';
+      ? '<div class="empty-state">Your list is empty. Use “Create event” to host one, or “Add by ID” to add an event somebody shared with you.</div>'
+      : '<div class="empty-state">Sign in to see your events.</div>';
 }
 function openEvent(id){activeEventId=id;renderDetail();$('homeView').classList.add('hidden');$('detailView').classList.remove('hidden');$('authView').classList.add('hidden');window.scrollTo({top:0,behavior:'smooth'})}
 function renderDetail(){
@@ -96,6 +99,10 @@ function renderDetail(){
   $('detailVenue').textContent=e.venue||'Venue to be announced';
   $('helpLink').href='mailto:'+(e.help||'hello@gather.events');
   $('helpLink').textContent=(e.help||'hello@gather.events')+' ↗';
+
+  const leaveBtn=$('leaveEventBtn');const deleteBtn=$('deleteEventBtn');
+  leaveBtn.classList.toggle('hidden',!e.joined||e.owner);
+  deleteBtn.classList.toggle('hidden',!e.owner);
 
   const hosts=(e.hosts||[]).filter(person=>String(person.role||'Host').toLowerCase().includes('host'));
   const coordinators=(e.hosts||[]).filter(person=>String(person.role||'').toLowerCase().includes('coordinator'));
@@ -125,15 +132,55 @@ function showModal(){
   form.reset();form.elements.date.value=new Date().toISOString().slice(0,10);form.elements.time.value='09:00';form.elements.name.focus();
 }
 function closeModal(){$('eventModal').classList.add('hidden')}
+// Reads a raw event id or any link that ends with one, so a copied event link works too.
+function parseEventReference(value){
+  const raw=String(value||'').trim();
+  if(!raw)return '';
+  if(/^\d+$/.test(raw))return raw;
+  const hash=raw.match(/#(\d+)\s*$/);
+  if(hash)return hash[1];
+  const tail=raw.replace(/\/+$/,'').split('/').pop()||'';
+  return /^\d+$/.test(tail)?tail:'';
+}
+function showJoinModal(){
+  closeMobileMenu();
+  if(!activeProfile()){showAuth('login');setNotice('loginNotice','Sign in to add events to your list.','error');return;}
+  const form=$('joinForm');
+  form.reset();
+  $('joinModal').classList.remove('hidden');
+  form.elements.reference.focus();
+}
+function closeJoinModal(){$('joinModal').classList.add('hidden')}
+async function addEventToList(reference){
+  const id=parseEventReference(reference);
+  if(!id){showToast('Enter an event ID or a link that contains one.');return false;}
+  const result=await apiRequest('/api/v1/events/'+encodeURIComponent(id)+'/join',{method:'POST'});
+  if(!result.ok){
+    showToast(result.status===404?'No event with that ID was found.':result.message||'The event could not be added.');
+    return false;
+  }
+  await loadEvents();
+  showToast('Event added to your list.');
+  return true;
+}
+// Two different actions: only the creator deletes the event for everybody.
 async function deleteEvent(id){
   const e=events.find(x=>x.id===id);
   if(!e||!e.owner)return;
-  if(!confirm(`Delete “${e.name}” permanently? This also removes it from the database.`))return;
+  if(!confirm(`Delete “${e.name}” for everyone? This also removes it from the database.`))return;
   const result=await apiRequest('/api/v1/events/'+encodeURIComponent(id),{method:'DELETE'});
-  if(!result.ok){showToast(result.message||'The event could not be removed.');return;}
-  goHome();await loadEvents();showToast('Your event was removed.');
+  if(!result.ok){showToast(result.status===403?'Only the creator can delete this event.':result.message||'The event could not be deleted.');return;}
+  goHome();await loadEvents();showToast('The event was deleted.');
 }
-$('eventGrid').addEventListener('click',ev=>{const open=ev.target.closest('[data-open]');const del=ev.target.closest('[data-delete]');if(open){closeMobileMenu();openEvent(open.dataset.open);}if(del)deleteEvent(del.dataset.delete)});
+async function leaveEvent(id){
+  const e=events.find(x=>x.id===id);
+  if(!e)return;
+  if(!confirm(`Remove “${e.name}” from your list? The event stays in the database for its creator.`))return;
+  const result=await apiRequest('/api/v1/events/'+encodeURIComponent(id)+'/membership',{method:'DELETE'});
+  if(!result.ok){showToast(result.message||'The event could not be removed from your list.');return;}
+  goHome();await loadEvents();showToast('Removed from your list.');
+}
+$('eventGrid').addEventListener('click',ev=>{const open=ev.target.closest('[data-open]');const del=ev.target.closest('[data-delete]');const leave=ev.target.closest('[data-leave]');if(open){closeMobileMenu();openEvent(open.dataset.open);}if(del)deleteEvent(del.dataset.delete);if(leave)leaveEvent(leave.dataset.leave)});
 $('scheduleRows').addEventListener('click',async ev=>{
   const btn=ev.target.closest('[data-remove-session]');
   if(!btn||currentRole!=='admin'||!activeEventId)return;
@@ -142,7 +189,21 @@ $('scheduleRows').addEventListener('click',async ev=>{
   if(!result.ok){showToast(result.message||'The session could not be removed.');return;}
   await loadEvents();renderDetail();showToast('Session removed.');
 });
-const createEventButton=$('createEventBtn');if(createEventButton)createEventButton.addEventListener('click',showModal);$('closeModal').addEventListener('click',closeModal);$('cancelModal').addEventListener('click',closeModal);$('eventModal').addEventListener('click',e=>{if(e.target===$('eventModal'))closeModal()});
+const createEventButton=$('createEventBtn');if(createEventButton)createEventButton.addEventListener('click',showModal);
+const addEventButton=$('addEventBtn');if(addEventButton)addEventButton.addEventListener('click',showJoinModal);
+$('closeJoinModal').addEventListener('click',closeJoinModal);
+$('cancelJoinModal').addEventListener('click',closeJoinModal);
+$('joinModal').addEventListener('click',e=>{if(e.target===$('joinModal'))closeJoinModal()});
+$('joinForm').addEventListener('submit',async event=>{
+  event.preventDefault();
+  const form=event.currentTarget;
+  const submit=form.querySelector('button[type="submit"]');
+  setBusy(submit,true);
+  const added=await addEventToList(form.elements.reference.value);
+  setBusy(submit,false);
+  if(added){closeJoinModal();form.reset();}
+});
+$('closeModal').addEventListener('click',closeModal);$('cancelModal').addEventListener('click',closeModal);$('eventModal').addEventListener('click',e=>{if(e.target===$('eventModal'))closeModal()});
 $('eventForm').addEventListener('submit',async event=>{
   event.preventDefault();
   if(event.currentTarget.dataset.mode!=='create')return;
@@ -176,10 +237,12 @@ function closeMobileMenu(){const menu=$('mobileMenu');const toggle=$('mobileMenu
 function toggleMobileMenu(){const menu=$('mobileMenu');const toggle=$('mobileMenuToggle');const willOpen=menu.classList.contains('hidden');menu.classList.toggle('hidden',!willOpen);toggle.setAttribute('aria-expanded',String(willOpen));toggle.setAttribute('aria-label',willOpen?'Close menu':'Open menu');}
 $('mobileMenuToggle').addEventListener('click',toggleMobileMenu);
 $('mobileMenuClose').addEventListener('click',closeMobileMenu);
-$('mobileMenu').addEventListener('click',event=>{const action=event.target.closest('[data-mobile-action]')?.dataset.mobileAction;if(!action)return;closeMobileMenu();if(action==='home'){goHome();$('eventsSectionAnchor')?.scrollIntoView({behavior:'smooth',block:'start'});}if(action==='create')showModal();if(action==='account')showAuth('choice');});
+$('mobileMenu').addEventListener('click',event=>{const action=event.target.closest('[data-mobile-action]')?.dataset.mobileAction;if(!action)return;closeMobileMenu();if(action==='home'){goHome();$('eventsSectionAnchor')?.scrollIntoView({behavior:'smooth',block:'start'});}if(action==='join')showJoinModal();if(action==='create')showModal();if(action==='account')showAuth('choice');});
 $('mobileRoleSelect').addEventListener('change',event=>{setRole(event.target.value);closeMobileMenu();showToast(event.target.value==='admin'?'Admin tools enabled.':'User view enabled.');});
 document.addEventListener('click',event=>{const menu=$('mobileMenu');const toggle=$('mobileMenuToggle');if(!menu.classList.contains('hidden')&&!menu.contains(event.target)&&!toggle.contains(event.target))closeMobileMenu();});
-document.addEventListener('keydown',event=>{if(event.key==='Escape')closeMobileMenu();});$('brandHome').addEventListener('click',e=>{e.preventDefault();goHome()});$('copyLinkBtn').addEventListener('click',async()=>{const url=location.href.split('#')[0]+'#'+activeEventId;try{await navigator.clipboard.writeText(url);showToast('Event link copied.')}catch{showToast('Copy is unavailable in this browser.')}});
+document.addEventListener('keydown',event=>{if(event.key==='Escape'){closeMobileMenu();closeJoinModal();closeModal();}});$('brandHome').addEventListener('click',e=>{e.preventDefault();goHome()});$('copyLinkBtn').addEventListener('click',async()=>{const url=location.href.split('#')[0]+'#'+activeEventId;try{await navigator.clipboard.writeText(url);showToast('Event link copied.')}catch{showToast('Copy is unavailable in this browser.')}});
+$('leaveEventBtn').addEventListener('click',()=>{if(activeEventId)leaveEvent(activeEventId)});
+$('deleteEventBtn').addEventListener('click',()=>{if(activeEventId)deleteEvent(activeEventId)});
 // Admin quick-edit panel: opens from the gear button displayed in admin mode.
 function addAdminTools(){const top=$('detailTitle').parentElement;const gear=document.createElement('button');gear.className='gear-button';gear.id='adminGear';gear.type='button';gear.title='Edit event';gear.textContent='⚙';top.appendChild(gear);gear.addEventListener('click',openAdminEditor)}
 function openAdminEditor(){
@@ -556,8 +619,25 @@ async function bootstrapAuth() {
   syncAccountButtonLabel();
 }
 
+// A shared event link is "#<eventId>". Opening it adds the event to the caller's
+// list when it is not there yet, then shows it.
+async function openEventFromLink() {
+  const id = parseEventReference(location.hash);
+  if (!id || !activeProfile()) return;
+  const result = await apiRequest('/api/v1/events/' + encodeURIComponent(id) + '/join', { method: 'POST' });
+  if (!result.ok) {
+    showToast(result.status === 404 ? 'That event link does not point to an event.' : result.message || 'The event could not be opened.');
+    history.replaceState({}, document.title, location.pathname);
+    return;
+  }
+  await loadEvents();
+  openEvent(id);
+}
+
+// The hash also changes when a link is pasted on an already loaded page.
+window.addEventListener('hashchange', () => { openEventFromLink(); });
+
 syncAccountButtonLabel();
 renderHome();
 setRole('user');
-loadEvents();
-bootstrapAuth();
+bootstrapAuth().then(() => loadEvents().then(openEventFromLink));

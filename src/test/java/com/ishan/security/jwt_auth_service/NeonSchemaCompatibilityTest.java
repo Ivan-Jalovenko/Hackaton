@@ -2,6 +2,7 @@ package com.ishan.security.jwt_auth_service;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 
 import java.time.OffsetDateTime;
 
@@ -76,33 +77,89 @@ class NeonSchemaCompatibilityTest {
                 .extracting(EventResponseDTO::id).containsExactly(created.id());
         assertThat(eventService.listEvents(userId))
                 .filteredOn(event -> event.id() == created.id())
-                .extracting(EventResponseDTO::owner).containsExactly(true);
+                .extracting(EventResponseDTO::owner, EventResponseDTO::joined)
+                .containsExactly(tuple(true, true));
     }
 
     @Test
-    void everyAccountSeesOnlyTheEventsItCreated() {
-        authService.registerUser("alice@example.com", "Strong!Pass123", "Alice");
-        authService.registerUser("bob@example.com", "Strong!Pass123", "Bob");
-        long aliceId = users.findByEmail("alice@example.com").orElseThrow().getUserId();
-        long bobId = users.findByEmail("bob@example.com").orElseThrow().getUserId();
+    void anEventSharedByLinkBecomesPartOfTheCallersOwnList() {
+        authService.registerUser("host2@example.com", "Strong!Pass123", "Host Two");
+        authService.registerUser("joiner@example.com", "Strong!Pass123", "Joiner");
+        long hostId = users.findByEmail("host2@example.com").orElseThrow().getUserId();
+        long joinerId = users.findByEmail("joiner@example.com").orElseThrow().getUserId();
+        long eventId = eventService.createEvent(
+                new EventCreateDTO("Shared meetup", null, "Hall", "2027-05-12", "09:00"), hostId).id();
 
-        assertThat(eventService.listEvents(aliceId)).isEmpty();
-        assertThat(eventService.listEvents(bobId)).isEmpty();
+        assertThat(eventService.listEvents(joinerId)).isEmpty();
+        var found = eventService.findEvent(eventId, joinerId);
+        assertThat(found.name()).isEqualTo("Shared meetup");
+        assertThat(found.joined()).isFalse();
 
-        long aliceEventId = eventService.createEvent(
-                new EventCreateDTO("Alice meetup", null, "Hall", "2027-05-12", "09:00"), aliceId).id();
-        long bobEventId = eventService.createEvent(
-                new EventCreateDTO("Bob meetup", null, "Hall", "2027-05-13", "10:00"), bobId).id();
+        var joined = eventService.joinEvent(eventId, joinerId);
 
-        assertThat(eventService.listEvents(aliceId)).extracting(EventResponseDTO::id)
-                .containsExactly(aliceEventId);
-        assertThat(eventService.listEvents(bobId)).extracting(EventResponseDTO::id)
-                .containsExactly(bobEventId);
+        assertThat(joined.joined()).isTrue();
+        assertThat(joined.owner()).isFalse();
+        assertThat(eventService.listEvents(joinerId)).extracting(EventResponseDTO::id)
+                .containsExactly(eventId);
+        assertThat(eventService.listEvents(hostId)).extracting(EventResponseDTO::id)
+                .containsExactly(eventId);
 
-        assertThatThrownBy(() -> eventService.findEvent(aliceEventId, bobId))
+        eventService.joinEvent(eventId, joinerId);
+        assertThat(participants.findByEventId(eventId)).hasSize(2);
+    }
+
+    @Test
+    void removingAnEventFromTheListKeepsItForEveryoneElse() {
+        authService.registerUser("owner2@example.com", "Strong!Pass123", "Owner Two");
+        authService.registerUser("member@example.com", "Strong!Pass123", "Member");
+        long ownerId = users.findByEmail("owner2@example.com").orElseThrow().getUserId();
+        long memberId = users.findByEmail("member@example.com").orElseThrow().getUserId();
+        long eventId = eventService.createEvent(
+                new EventCreateDTO("Kept around", null, "Hall", "2027-05-12", "09:00"), ownerId).id();
+        eventService.joinEvent(eventId, memberId);
+
+        eventService.leaveEvent(eventId, memberId);
+
+        assertThat(eventService.listEvents(memberId)).isEmpty();
+        assertThat(eventService.listEvents(ownerId)).extracting(EventResponseDTO::id)
+                .containsExactly(eventId);
+        assertThat(events.findById(eventId)).isPresent();
+        assertThatThrownBy(() -> eventService.leaveEvent(eventId, memberId))
                 .isInstanceOf(EventNotFoundException.class);
-        assertThatThrownBy(() -> eventService.findEvent(aliceEventId, null))
-                .isInstanceOf(EventNotFoundException.class);
+    }
+
+    @Test
+    void theCreatorCannotOnlyLeaveBecauseTheyMustDeleteInstead() {
+        authService.registerUser("solo@example.com", "Strong!Pass123", "Solo");
+        long userId = users.findByEmail("solo@example.com").orElseThrow().getUserId();
+        long eventId = eventService.createEvent(
+                new EventCreateDTO("Mine", null, "Hall", "2027-05-12", "09:00"), userId).id();
+
+        assertThatThrownBy(() -> eventService.leaveEvent(eventId, userId))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("deleted");
+
+        eventService.deleteEvent(eventId, userId);
+        assertThat(events.findById(eventId)).isEmpty();
+        assertThat(eventService.listEvents(userId)).isEmpty();
+    }
+
+    @Test
+    void aMemberCannotDeleteTheEventForEveryone() {
+        authService.registerUser("owner3@example.com", "Strong!Pass123", "Owner Three");
+        authService.registerUser("visitor@example.com", "Strong!Pass123", "Visitor");
+        long ownerId = users.findByEmail("owner3@example.com").orElseThrow().getUserId();
+        long visitorId = users.findByEmail("visitor@example.com").orElseThrow().getUserId();
+        long eventId = eventService.createEvent(
+                new EventCreateDTO("Protected", null, "Hall", "2027-05-12", "09:00"), ownerId).id();
+        eventService.joinEvent(eventId, visitorId);
+
+        assertThatThrownBy(() -> eventService.deleteEvent(eventId, visitorId))
+                .isInstanceOf(EventAccessDeniedException.class);
+        assertThatThrownBy(() -> eventService.updateEvent(eventId,
+                new EventCreateDTO("Hijacked", null, "Hall", "2027-05-12", "09:00"), visitorId))
+                .isInstanceOf(EventAccessDeniedException.class);
+        assertThat(events.findById(eventId)).isPresent();
     }
 
     @Test

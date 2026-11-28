@@ -62,20 +62,35 @@ another port, set `APP_FRONTEND_URL` or replace the port in the copied link.
 
 The catalogue is read from the Neon `events`, `activities` and `participants` tables.
 
-Every account keeps its own private list of events. The `participants` table links an
-account to an event, and only rows with the `Host` role make an event visible in that
-account's list. A new account therefore starts with zero events, and the events it did not
-create stay invisible both in the list and on the detail endpoint.
+Every account keeps its own list of events. The `participants` table links an account to
+an event: a `Host` row is the creator, a `Participant` row is somebody who added the event
+to their list. The list endpoint returns exactly the rows present in `participants`, so a
+new account starts with zero events. A second account can find an event by its id and add
+it to its own list; removing it only deletes that membership row, which is why the event
+stays alive for its creator and the other members. Deleting the event itself is limited to
+the creator.
 
 | Action | API call | Who can do it |
 | --- | --- | --- |
-| List events | `GET /api/v1/events` | the signed-in creator, only their own events |
-| Open one event | `GET /api/v1/events/{id}` | the creator only |
+| List my events | `GET /api/v1/events` | any signed-in account, only its own list |
+| Look an event up by id | `GET /api/v1/events/{id}` | any signed-in account |
 | Create an event | `POST /api/v1/events` | any signed-in account |
+| Add an event to my list | `POST /api/v1/events/{id}/join` | any signed-in account |
+| Remove an event from my list | `DELETE /api/v1/events/{id}/membership` | any member who is not the creator |
 | Rename / retime an event | `PUT /api/v1/events/{id}` | the host recorded in `participants` |
-| Delete an event | `DELETE /api/v1/events/{id}` | the host |
+| Delete an event for everyone | `DELETE /api/v1/events/{id}` | the host |
 | Add a schedule session | `POST /api/v1/events/{id}/activities` | the host |
 | Remove a schedule session | `DELETE /api/v1/events/{id}/activities/{activityId}` | the host |
+
+`join` is idempotent: calling it twice keeps a single `participants` row, and a creator
+keeps the `Host` role. A creator cannot merely leave their own event, because that would
+orphan it; they delete it instead.
+
+The response marks `owner` (the caller created the event) and `joined` (the event is in the
+caller's list), which the frontend uses to pick between “Remove ×” and “Delete ×”.
+
+`participants` carries `UNIQUE (event_id, user_id)` so a repeated join can never duplicate
+a membership.
 
 Creating an event writes three rows in one transaction: the event, its first activity
 (from the date, time and venue you typed) and a `Host` participant row linking the event

@@ -27,14 +27,18 @@ CREATE TABLE IF NOT EXISTS activities (
     CONSTRAINT fk_activity_event FOREIGN KEY (event_id) REFERENCES events (event_id) ON DELETE CASCADE
 );
 
+-- Membership: one row per account per event. `Host` is the creator, `Participant`
+-- is somebody who added the event to their own list.
 CREATE TABLE IF NOT EXISTS participants (
     user_id BIGINT NOT NULL,
     event_id BIGINT NOT NULL,
     role "Roles" NOT NULL DEFAULT 'Participant',
-    CONSTRAINT fk_participant_event FOREIGN KEY (event_id) REFERENCES events (event_id) ON DELETE CASCADE
+    CONSTRAINT fk_participant_event FOREIGN KEY (event_id) REFERENCES events (event_id) ON DELETE CASCADE,
+    CONSTRAINT uk_participant_event_user UNIQUE (event_id, user_id)
 );
 
 CREATE INDEX IF NOT EXISTS ix_activities_event_start ON activities (event_id, time_start);
 CREATE INDEX IF NOT EXISTS ix_participants_event ON participants (event_id);
+CREATE INDEX IF NOT EXISTS ix_participants_user ON participants (user_id);
 
 COMMIT;

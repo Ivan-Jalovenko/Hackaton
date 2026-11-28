@@ -459,6 +459,11 @@
 .detail-meta small { color: #9aa2b1; font-size: 8px; font-weight: 700; letter-spacing: 1.1px; }
 .detail-meta b { color: #4d586b; font-size: 11px; font-weight: 600; }
 .copy-event-link { margin-top: 17px; border: 0; padding: 0; background: transparent; color: var(--purple); font: 700 11px 'DM Sans',sans-serif; cursor: pointer; }
+.remove-membership-link,
+.delete-event-link { margin: 10px 0 0; border: 0; padding: 0; background: transparent; display: block; font: 700 11px 'DM Sans',sans-serif; cursor: pointer; }
+.remove-membership-link { color: #8b7fb5; }
+.delete-event-link { color: #c05a63; }
+.modal-hint { margin: -6px 0 4px; color: #8d95a4; font-size: 10px; line-height: 1.65; }
 .detail-layout { display: block; padding: 30px 0 45px; }
 .main-column { width: 100%; min-width: 0; }
 .schedule-section { margin: 0; }

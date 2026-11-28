@@ -36,23 +36,52 @@ public class EventService {
     private final ActivityJdbcRepository activityRepository;
     private final ParticipantJdbcRepository participantRepository;
 
+    /**
+     * The caller's own feed. Membership decides visibility, so a brand-new account
+     * starts empty and only sees the events it created or deliberately added.
+     */
     @Transactional(readOnly = true)
     public List<EventResponseDTO> listEvents(Long viewerUserId) {
         if (viewerUserId == null) {
             return List.of();
         }
-        return eventRepository.findByHost(viewerUserId).stream()
+        return eventRepository.findByParticipant(viewerUserId).stream()
                 .map(event -> toResponse(event, viewerUserId))
                 .toList();
     }
 
-    /** An event is only readable by the account that created it. */
+    /**
+     * Looks an event up by its id so it can be added to the caller's list. Any
+     * signed-in account may look it up; the event is not visible to guests.
+     */
     @Transactional(readOnly = true)
     public EventResponseDTO findEvent(long eventId, Long viewerUserId) {
-        if (viewerUserId == null || !participantRepository.isHost(eventId, viewerUserId)) {
+        if (viewerUserId == null || !eventRepository.findById(eventId).isPresent()) {
             throw new EventNotFoundException(eventId);
         }
         return findEventFor(eventId, viewerUserId);
+    }
+
+    /** Adds somebody else's event to the caller's list. Repeating it is harmless. */
+    @Transactional
+    public EventResponseDTO joinEvent(long eventId, long userId) {
+        eventRepository.findById(eventId).orElseThrow(() -> new EventNotFoundException(eventId));
+        participantRepository.join(eventId, userId);
+        return findEventFor(eventId, userId);
+    }
+
+    /**
+     * Removes the event from the caller's list only. The event keeps existing for its
+     * creator and the other members; only the creator can delete it outright.
+     */
+    @Transactional
+    public void leaveEvent(long eventId, long userId) {
+        requireMember(eventId, userId);
+        if (participantRepository.isHost(eventId, userId)) {
+            throw new IllegalArgumentException(
+                    "You created this event, so it can only be deleted, not just removed from your list");
+        }
+        participantRepository.leave(eventId, userId);
     }
 
     /** Creates the event, its first activity and the host membership of the creator. */
@@ -123,6 +152,14 @@ public class EventService {
         }
     }
 
+    /** The event must exist and sit in the caller's list. */
+    private void requireMember(long eventId, long actorUserId) {
+        eventRepository.findById(eventId).orElseThrow(() -> new EventNotFoundException(eventId));
+        if (!participantRepository.isParticipant(eventId, actorUserId)) {
+            throw new EventNotFoundException(eventId);
+        }
+    }
+
     private EventResponseDTO toResponse(EventJdbcRepository.Event event, Long viewerUserId) {
         List<EventResponseDTO.ActivityResponseDTO> activities = activityRepository
                 .findByEventId(event.eventId()).stream()
@@ -141,9 +178,11 @@ public class EventService {
                 .toList();
         boolean owner = viewerUserId != null && profiles.stream()
                 .anyMatch(person -> person.userId() == viewerUserId && person.role() == Role.Host);
+        boolean joined = viewerUserId != null && profiles.stream()
+                .anyMatch(person -> person.userId() == viewerUserId);
 
         return new EventResponseDTO(event.eventId(), event.eventName(), event.eventDescription(),
-                event.helpContact(), activities, people, owner);
+                event.helpContact(), activities, people, owner, joined);
     }
 
     /** The UI sends a calendar day and wall-clock time, which are stored as the server zone. */

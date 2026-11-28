@@ -11,7 +11,8 @@ CREATE TABLE events (
 CREATE TABLE participants (
     user_id BIGINT NOT NULL,
     event_id BIGINT NOT NULL,
-    role "Roles" NOT NULL DEFAULT 'Participant'
+    role "Roles" NOT NULL DEFAULT 'Participant',
+    CONSTRAINT uk_participant_event_user UNIQUE (event_id, user_id)
 );
 
 CREATE TABLE activities (

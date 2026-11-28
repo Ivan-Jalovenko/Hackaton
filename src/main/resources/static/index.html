@@ -30,6 +30,7 @@
         <button class="mobile-menu-close" id="mobileMenuClose" type="button" aria-label="Close menu">×</button>
       </div>
       <button class="mobile-menu-item" type="button" data-mobile-action="home"><span class="mobile-menu-icon">⌂</span><span><strong>Explore events</strong><small>Find and open an event</small></span><span class="mobile-menu-arrow">→</span></button>
+      <button class="mobile-menu-item" type="button" data-mobile-action="join"><span class="mobile-menu-icon">⌗</span><span><strong>Add event by ID</strong><small>Add an event somebody shared</small></span><span class="mobile-menu-arrow">→</span></button>
       <button class="mobile-menu-item" type="button" data-mobile-action="create"><span class="mobile-menu-icon">＋</span><span><strong>Create an event</strong><small>Start your own event page</small></span><span class="mobile-menu-arrow">→</span></button>
       <button class="mobile-menu-item" type="button" data-mobile-action="account"><span class="mobile-menu-icon">♙</span><span><strong>Login / Sign up</strong><small>Access your Gather account</small></span><span class="mobile-menu-arrow">→</span></button>
       <div class="mobile-menu-divider"></div>
@@ -41,7 +42,7 @@
       <section id="homeView" class="view">
         <section class="events-section" id="eventsSectionAnchor">
           <div class="section-heading"><div><h2>Find your next event</h2><p class="section-subtitle">Everything you need to know before you arrive.</p></div></div>
-          <div class="toolbar"><div class="search-wrap"><span>⌕</span><input id="searchInput" type="search" placeholder="Search events..." /></div><select id="dateFilter" class="filter-select"><option value="all">All dates</option><option value="upcoming">Upcoming</option></select><button class="button button-primary" id="createEventBtn" type="button">Create event +</button><div class="view-note"><span class="status-dot"></span> Open for registration</div></div>
+          <div class="toolbar"><div class="search-wrap"><span>⌕</span><input id="searchInput" type="search" placeholder="Search your events..." /></div><select id="dateFilter" class="filter-select"><option value="all">All dates</option><option value="upcoming">Upcoming</option></select><button class="button button-outline" id="addEventBtn" type="button">Add by ID ⌗</button><button class="button button-primary" id="createEventBtn" type="button">Create event +</button><div class="view-note"><span class="status-dot"></span> Your list</div></div>
           <div id="eventGrid" class="event-grid"></div>
         </section>
         <footer class="footer"><span>© 2027 Gather Events</span><span>One link. The whole experience.</span><a href="mailto:hello@gather.events">Need help? Contact us ↗</a></footer>
@@ -65,6 +66,8 @@
             <span><small>LOCATION</small><b id="detailVenue"></b></span>
           </div>
           <button class="copy-event-link" id="copyLinkBtn" type="button">↗ &nbsp; Copy event link</button>
+          <button class="remove-membership-link hidden" id="leaveEventBtn" type="button">− &nbsp; Remove from my list</button>
+          <button class="delete-event-link hidden" id="deleteEventBtn" type="button">✕ &nbsp; Delete event forever</button>
         </section>
 
         <div class="detail-layout">
@@ -209,6 +212,7 @@
     </main>
   </div>
 
+  <div id="joinModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="joinModalTitle"><div class="modal"><div class="modal-heading"><div><div class="eyebrow">FIND AN EVENT</div><h2 id="joinModalTitle">Add an event to your list</h2></div><button class="icon-button" id="closeJoinModal" aria-label="Close">×</button></div><form id="joinForm"><label>Event ID or link<input name="reference" required placeholder="e.g. 12 or http://localhost:8080/#12" /></label><p class="modal-hint">Paste the number at the end of a shared event link, or the whole link. The event is added to your list straight away.</p><div class="modal-actions"><button type="button" class="button button-ghost" id="cancelJoinModal">Cancel</button><button type="submit" class="button button-primary">Add event →</button></div></form></div></div>
   <div id="eventModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><div class="modal"><div class="modal-heading"><div><div class="eyebrow">START SOMETHING GREAT</div><h2 id="modalTitle">Create an event</h2></div><button class="icon-button" id="closeModal" aria-label="Close">×</button></div><form id="eventForm"><label>Event name<input name="name" required maxlength="70" placeholder="e.g. Creative Tech Meetup" /></label><label>Short description<textarea name="description" required rows="3" placeholder="What is this event about?"></textarea></label><div class="form-row"><label>Date<input name="date" type="date" required /></label><label>Start time<input name="time" type="time" required value="09:00" /></label></div><label>Venue<input name="venue" required placeholder="Building, room or address" /></label><div class="modal-actions"><button type="button" class="button button-ghost" id="cancelModal">Cancel</button><button type="submit" class="button button-primary">Create event →</button></div></form></div></div>
   <div id="personModal" class="person-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="personName">
     <div class="person-dialog">

@@ -2,6 +2,7 @@ package com.ishan.security.jwt_auth_service.repository;
 
 import java.util.List;
 
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -43,6 +44,33 @@ public class ParticipantJdbcRepository {
     }
 
     /** Ids of the events a user belongs to, so membership checks stay in the database. */
+    /**
+     * Adds the event to the user's own list. Idempotent: a second call keeps the
+     * existing role, so a host stays a host and nobody is added twice.
+     */
+    public boolean join(long eventId, long userId) {
+        if (isParticipant(eventId, userId)) {
+            return false;
+        }
+        try {
+            jdbc.sql("""
+                    INSERT INTO participants (event_id, user_id, role) VALUES (?, ?, CAST('Participant' AS "Roles"))
+                    """)
+                    .params(eventId, userId)
+                    .update();
+            return true;
+        } catch (DuplicateKeyException alreadyJoined) {
+            return false;
+        }
+    }
+
+    /** Removes the event from one user's list only; the event itself is untouched. */
+    public boolean leave(long eventId, long userId) {
+        return jdbc.sql("DELETE FROM participants WHERE event_id = ? AND user_id = ?")
+                .params(eventId, userId)
+                .update() > 0;
+    }
+
     public boolean isParticipant(long eventId, long userId) {
         return jdbc.sql("SELECT EXISTS (SELECT 1 FROM participants WHERE event_id = ? AND user_id = ?)")
                 .params(eventId, userId)

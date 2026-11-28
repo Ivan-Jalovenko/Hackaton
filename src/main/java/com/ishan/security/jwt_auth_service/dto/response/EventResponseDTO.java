@@ -4,7 +4,8 @@ import java.time.OffsetDateTime;
 import java.util.List;
 
 /**
- * Read model for the public event catalogue. Activities are ordered by their start time.
+ * Read model for one event. `owner` means the caller created the event, `joined`
+ * means the event is in the caller's list. A creator is always joined too.
  */
 public record EventResponseDTO(
         long id,
@@ -13,7 +14,8 @@ public record EventResponseDTO(
         String helpContact,
         List<ActivityResponseDTO> activities,
         List<PersonResponseDTO> people,
-        boolean owner) {
+        boolean owner,
+        boolean joined) {
 
     public record ActivityResponseDTO(
             long id,

@@ -72,6 +72,22 @@ public class PublicEventController {
         return ok("Event deleted", null, request);
     }
 
+    /** Adds somebody else's event to the caller's list; the lookup is by event id. */
+    @PostMapping("/{eventId}/join")
+    public ApiResponseDTO<EventResponseDTO> joinEvent(@PathVariable long eventId,
+            @AuthenticationPrincipal UserPrincipal principal, HttpServletRequest request) {
+        return ok("Event added to your list",
+                eventService.joinEvent(eventId, principal.getUser().getUserId()), request);
+    }
+
+    /** Removes the event from the caller's list only; the event itself stays. */
+    @DeleteMapping("/{eventId}/membership")
+    public ApiResponseDTO<Object> leaveEvent(@PathVariable long eventId,
+            @AuthenticationPrincipal UserPrincipal principal, HttpServletRequest request) {
+        eventService.leaveEvent(eventId, principal.getUser().getUserId());
+        return ok("Event removed from your list", null, request);
+    }
+
     @PostMapping("/{eventId}/activities")
     public ResponseEntity<ApiResponseDTO<EventResponseDTO>> addActivity(@PathVariable long eventId,
             @Valid @RequestBody ActivityCreateDTO body, @AuthenticationPrincipal UserPrincipal principal,

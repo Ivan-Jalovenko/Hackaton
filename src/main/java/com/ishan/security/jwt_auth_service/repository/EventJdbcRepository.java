@@ -35,15 +35,16 @@ public class EventJdbcRepository {
     }
 
     /**
-     * Only the events a user created. The owners are stored in the participants table
-     * with the Host role, so every account keeps its own private list of events.
+     * The events a user keeps in their own list. Membership is the single source of
+     * truth: the creator is stored as `Host`, everybody who added the event is a
+     * `Participant`, so both see it and nobody else does.
      */
-    public List<Event> findByHost(long userId) {
+    public List<Event> findByParticipant(long userId) {
         return jdbc.sql("""
                 SELECT e.event_id, e.event_name, e.event_description, e.help_contact
                 FROM events e
                 JOIN participants p ON p.event_id = e.event_id
-                WHERE p.user_id = ? AND p.role = CAST('Host' AS "Roles")
+                WHERE p.user_id = ?
                 ORDER BY e.event_id
                 """)
                 .param(userId)
