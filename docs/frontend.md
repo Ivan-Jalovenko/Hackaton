@@ -62,10 +62,15 @@ another port, set `APP_FRONTEND_URL` or replace the port in the copied link.
 
 The catalogue is read from the Neon `events`, `activities` and `participants` tables.
 
+Every account keeps its own private list of events. The `participants` table links an
+account to an event, and only rows with the `Host` role make an event visible in that
+account's list. A new account therefore starts with zero events, and the events it did not
+create stay invisible both in the list and on the detail endpoint.
+
 | Action | API call | Who can do it |
 | --- | --- | --- |
-| List events | `GET /api/v1/events` | everyone |
-| Open one event | `GET /api/v1/events/{id}` | everyone |
+| List events | `GET /api/v1/events` | the signed-in creator, only their own events |
+| Open one event | `GET /api/v1/events/{id}` | the creator only |
 | Create an event | `POST /api/v1/events` | any signed-in account |
 | Rename / retime an event | `PUT /api/v1/events/{id}` | the host recorded in `participants` |
 | Delete an event | `DELETE /api/v1/events/{id}` | the host |

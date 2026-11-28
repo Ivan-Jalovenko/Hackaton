@@ -38,16 +38,21 @@ public class EventService {
 
     @Transactional(readOnly = true)
     public List<EventResponseDTO> listEvents(Long viewerUserId) {
-        return eventRepository.findAll().stream()
+        if (viewerUserId == null) {
+            return List.of();
+        }
+        return eventRepository.findByHost(viewerUserId).stream()
                 .map(event -> toResponse(event, viewerUserId))
                 .toList();
     }
 
+    /** An event is only readable by the account that created it. */
     @Transactional(readOnly = true)
     public EventResponseDTO findEvent(long eventId, Long viewerUserId) {
-        return eventRepository.findById(eventId)
-                .map(event -> toResponse(event, viewerUserId))
-                .orElseThrow(() -> new EventNotFoundException(eventId));
+        if (viewerUserId == null || !participantRepository.isHost(eventId, viewerUserId)) {
+            throw new EventNotFoundException(eventId);
+        }
+        return findEventFor(eventId, viewerUserId);
     }
 
     /** Creates the event, its first activity and the host membership of the creator. */
@@ -113,9 +118,7 @@ public class EventService {
 
     private void requireHost(long eventId, long actorUserId) {
         eventRepository.findById(eventId).orElseThrow(() -> new EventNotFoundException(eventId));
-        boolean host = participantRepository.findProfilesByEventId(eventId).stream()
-                .anyMatch(person -> person.userId() == actorUserId && person.role() == Role.Host);
-        if (!host) {
+        if (!participantRepository.isHost(eventId, actorUserId)) {
             throw new EventAccessDeniedException(eventId);
         }
     }

@@ -18,6 +18,7 @@ import com.ishan.security.jwt_auth_service.dto.response.EventResponseDTO;
 import com.ishan.security.jwt_auth_service.enums.UserRole;
 import com.ishan.security.jwt_auth_service.exception.EmailAlreadyExistsException;
 import com.ishan.security.jwt_auth_service.exception.EventAccessDeniedException;
+import com.ishan.security.jwt_auth_service.exception.EventNotFoundException;
 import com.ishan.security.jwt_auth_service.repository.ActivityJdbcRepository;
 import com.ishan.security.jwt_auth_service.repository.EventJdbcRepository;
 import com.ishan.security.jwt_auth_service.repository.ParticipantJdbcRepository;
@@ -70,11 +71,38 @@ class NeonSchemaCompatibilityTest {
         assertThat(created.owner()).isTrue();
         assertThat(created.people()).containsExactly(
                 new EventResponseDTO.PersonResponseDTO("Creator", "Host"));
-        assertThat(eventService.listEvents(null))
-                .extracting(EventResponseDTO::id).contains(created.id());
-        assertThat(eventService.listEvents(null))
+        assertThat(eventService.listEvents(null)).isEmpty();
+        assertThat(eventService.listEvents(userId))
+                .extracting(EventResponseDTO::id).containsExactly(created.id());
+        assertThat(eventService.listEvents(userId))
                 .filteredOn(event -> event.id() == created.id())
-                .extracting(EventResponseDTO::owner).containsExactly(false);
+                .extracting(EventResponseDTO::owner).containsExactly(true);
+    }
+
+    @Test
+    void everyAccountSeesOnlyTheEventsItCreated() {
+        authService.registerUser("alice@example.com", "Strong!Pass123", "Alice");
+        authService.registerUser("bob@example.com", "Strong!Pass123", "Bob");
+        long aliceId = users.findByEmail("alice@example.com").orElseThrow().getUserId();
+        long bobId = users.findByEmail("bob@example.com").orElseThrow().getUserId();
+
+        assertThat(eventService.listEvents(aliceId)).isEmpty();
+        assertThat(eventService.listEvents(bobId)).isEmpty();
+
+        long aliceEventId = eventService.createEvent(
+                new EventCreateDTO("Alice meetup", null, "Hall", "2027-05-12", "09:00"), aliceId).id();
+        long bobEventId = eventService.createEvent(
+                new EventCreateDTO("Bob meetup", null, "Hall", "2027-05-13", "10:00"), bobId).id();
+
+        assertThat(eventService.listEvents(aliceId)).extracting(EventResponseDTO::id)
+                .containsExactly(aliceEventId);
+        assertThat(eventService.listEvents(bobId)).extracting(EventResponseDTO::id)
+                .containsExactly(bobEventId);
+
+        assertThatThrownBy(() -> eventService.findEvent(aliceEventId, bobId))
+                .isInstanceOf(EventNotFoundException.class);
+        assertThatThrownBy(() -> eventService.findEvent(aliceEventId, null))
+                .isInstanceOf(EventNotFoundException.class);
     }
 
     @Test

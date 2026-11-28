@@ -50,6 +50,17 @@ public class ParticipantJdbcRepository {
                 .single();
     }
 
+    /** True when the account is the creator of the event. */
+    public boolean isHost(long eventId, long userId) {
+        return jdbc.sql("""
+                SELECT EXISTS (SELECT 1 FROM participants
+                               WHERE event_id = ? AND user_id = ? AND role = CAST('Host' AS "Roles"))
+                """)
+                .params(eventId, userId)
+                .query(Boolean.class)
+                .single();
+    }
+
     public enum Role { Host, Coordinator, Participant }
 
     public record Participant(long eventId, long userId, Role role) {}

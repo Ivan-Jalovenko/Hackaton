@@ -80,7 +80,9 @@ function renderHome(){
   </article>`).join('');
   if(!shown.length)grid.innerHTML=events.length
     ? '<div class="empty-state">No events found. Try another search.</div>'
-    : '<div class="empty-state">No events yet. Sign in and use “Create event” to add the first one.</div>';
+    : activeProfile()
+      ? '<div class="empty-state">You have no events yet. Use “Create event” to add your first one.</div>'
+      : '<div class="empty-state">Sign in to see the events you created.</div>';
 }
 function openEvent(id){activeEventId=id;renderDetail();$('homeView').classList.add('hidden');$('detailView').classList.remove('hidden');$('authView').classList.add('hidden');window.scrollTo({top:0,behavior:'smooth'})}
 function renderDetail(){
@@ -126,7 +128,7 @@ function closeModal(){$('eventModal').classList.add('hidden')}
 async function deleteEvent(id){
   const e=events.find(x=>x.id===id);
   if(!e||!e.owner)return;
-  if(!confirm(`Remove “${e.name}” from the catalogue?`))return;
+  if(!confirm(`Delete “${e.name}” permanently? This also removes it from the database.`))return;
   const result=await apiRequest('/api/v1/events/'+encodeURIComponent(id),{method:'DELETE'});
   if(!result.ok){showToast(result.message||'The event could not be removed.');return;}
   goHome();await loadEvents();showToast('Your event was removed.');

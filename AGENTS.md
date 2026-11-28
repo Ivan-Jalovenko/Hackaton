@@ -11,7 +11,7 @@
 - `POST /api/v1/auth/register` creates an account that can log in immediately; there is no email confirmation step.
 - `POST /api/v1/auth/login` returns an access token and sets the HttpOnly refresh cookie. `/refresh` and `/logout` require the CSRF token from `GET /api/v1/auth/csrf`.
 - `POST /api/v1/auth/forgot-password` always answers 200; the reset link is appended to `target/local-emails.log` in local development.
-- `GET /api/v1/events` and `GET /api/v1/events/{id}` are public. `POST`, `PUT` and `DELETE` on `/api/v1/events`, plus the nested `/activities` routes, require a bearer token and are limited to the event host by the `participants` table.
+- `GET /api/v1/events` returns only the events the signed-in account created, and an empty list for a guest. `GET /api/v1/events/{id}` is limited to the creator too. `POST`, `PUT` and `DELETE` on `/api/v1/events`, plus the nested `/activities` routes, require a bearer token and are limited to the event host by the `participants` table.
 
 ## Build and run
 
