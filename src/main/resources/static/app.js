@@ -45,7 +45,13 @@ function mapApiEvent(api){
       end:clockOf(activity.timeEnd),
       room:activity.location||'TBA'
     })),
-    hosts:(api.people||[]).map(person=>({name:person.name,role:person.role}))
+    people:(api.people||[]).map(person=>({
+      id:String(person.id),
+      name:person.name||'Member',
+      email:person.email||'',
+      role:person.role||'Participant',
+      creator:Boolean(person.creator)
+    }))
   };
 }
 async function loadEvents(){
@@ -101,11 +107,22 @@ function renderDetail(){
   leaveBtn.classList.toggle('hidden',!e.joined||e.owner);
   deleteBtn.classList.toggle('hidden',!e.owner);
 
-  const hosts=(e.hosts||[]).filter(person=>String(person.role||'Host').toLowerCase().includes('host'));
-  const coordinators=(e.hosts||[]).filter(person=>String(person.role||'').toLowerCase().includes('coordinator'));
-  const avatarMarkup=(person,role,index)=>`<button type="button" class="person-avatar-button ${role==='Host'?'host-avatar-button':'coordinator-avatar-button'}" data-person-name="${escapeHTML(person.name)}" data-person-role="${escapeHTML(role)}" aria-label="Show details for ${escapeHTML(person.name)}" title="Show profile"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"></circle><path d="M5 20c.7-4 3-6 7-6s6.3 2 7 6"></path></svg><span class="sr-only">${escapeHTML(person.name)}</span></button>`;
-  $('hostList').innerHTML=hosts.map((person,index)=>avatarMarkup(person,'Host',index)).join('')||'<span class="team-empty">Hosts will be announced soon.</span>';
-  $('coordinatorList').innerHTML=coordinators.map((person,index)=>avatarMarkup(person,'Coordinator',index)).join('')||'<span class="team-empty">Coordinators will be announced soon.</span>';
+  const teamPeople=Array.isArray(e.people)?e.people:[];
+  const byRole=role=>teamPeople.filter(person=>String(person.role||'').toLowerCase()===role.toLowerCase());
+  // The team is administered from Admin mode, and only by the account that created the event.
+  const canManage=Boolean(e.owner)&&currentRole==='admin';
+  document.querySelectorAll('[data-team-add]').forEach(button=>button.classList.toggle('hidden',!canManage));
+  const avatarMarkup=(person,role)=>`<span class="person-chip${canManage?' person-chip-admin':''}">
+      <button type="button" class="person-avatar-button ${role==='Host'?'host-avatar-button':role==='Coordinator'?'coordinator-avatar-button':'participant-avatar-button'}" data-person-name="${escapeHTML(person.name)}" data-person-email="${escapeHTML(person.email)}" data-person-role="${escapeHTML(role)}" aria-label="Show details for ${escapeHTML(person.name)}" title="${escapeHTML(person.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"></circle><path d="M5 20c.7-4 3-6 7-6s6.3 2 7 6"></path></svg><span class="sr-only">${escapeHTML(person.name)}</span></button>
+      ${canManage&&!person.creator?`<button type="button" class="person-remove-button" data-remove-member="${escapeHTML(person.id)}" aria-label="Remove ${escapeHTML(person.name)} from the event" title="Remove from the event">×</button>`:''}
+    </span>`;
+  const renderTeam=(listId,role,emptyCopy)=>{
+    const people=byRole(role);
+    $(listId).innerHTML=people.map(person=>avatarMarkup(person,role)).join('')||`<span class="team-empty">${emptyCopy}</span>`;
+  };
+  renderTeam('hostList','Host','Hosts will be announced soon.');
+  renderTeam('coordinatorList','Coordinator','Coordinators will be announced soon.');
+  renderTeam('participantList','Participant','Nobody has joined this event yet.');
 
   const sessions=e.sessions||[];
   $('scheduleRows').innerHTML=sessions.map((s,index)=>`<tr class="schedule-table-row schedule-tone-${index%4}">
@@ -364,21 +381,143 @@ renderDetail=function(){
 };
 
 function openPersonModal(name,role){
-  const normalRole=role==='Coordinator'?'EVENT COORDINATOR':'EVENT HOST';
+  const normalRole=role==='Coordinator'?'EVENT COORDINATOR':role==='Participant'?'EVENT PARTICIPANT':'EVENT HOST';
   $('personRole').textContent=normalRole;
   $('personName').textContent=name;
   $('personAvatar').textContent=initials(name);
   $('personDescription').textContent=role==='Coordinator'
     ? 'Coordinates the event programme and helps organise the event activities.'
-    : 'Welcomes participants and represents the event team during the programme.';
+    : role==='Participant'
+      ? 'Takes part in the event programme and its activities.'
+      : 'Welcomes participants and represents the event team during the programme.';
   $('personModal').classList.remove('hidden');
 }
 function closePersonModal(){$('personModal').classList.add('hidden');}
-$('hostList').addEventListener('click',event=>{const button=event.target.closest('[data-person-name]');if(button)openPersonModal(button.dataset.personName,button.dataset.personRole);});
-$('coordinatorList').addEventListener('click',event=>{const button=event.target.closest('[data-person-name]');if(button)openPersonModal(button.dataset.personName,button.dataset.personRole);});
+document.querySelector('.team-grid').addEventListener('click',event=>{
+  const add=event.target.closest('[data-team-add]');
+  if(add){openTeamPicker(add.dataset.teamAdd);return;}
+  const remove=event.target.closest('[data-remove-member]');
+  if(remove){removeMember(remove.dataset.removeMember);return;}
+  const button=event.target.closest('[data-person-name]');
+  if(button)openPersonModal(button.dataset.personName,button.dataset.personRole);
+});
 $('closePersonModal').addEventListener('click',closePersonModal);
 $('personModal').addEventListener('click',event=>{if(event.target===$('personModal'))closePersonModal();});
-document.addEventListener('keydown',event=>{if(event.key==='Escape'){closeMobileMenu();closePersonModal();}});
+document.addEventListener('keydown',event=>{if(event.key==='Escape'){closeMobileMenu();closePersonModal();closeTeamPicker();}});
+
+// --- Event team: the creator searches accounts and assigns roles -------------
+let teamPickerRole='Coordinator';
+let teamSearchTimer;
+let teamSearchHits=[];
+
+function openTeamPicker(role){
+  closeMobileMenu();
+  const e=events.find(x=>x.id===activeEventId);
+  if(!e){return;}
+  if(!e.owner){showToast('Only the creator can change the event team.');return;}
+  teamPickerRole=role||'Coordinator';
+  teamSearchHits=[];
+  $('teamRoleSelect').value=teamPickerRole;
+  $('teamModalTitle').textContent='Add a '+teamPickerRole.toLowerCase();
+  $('teamSearch').value='';
+  $('teamResults').innerHTML='<p class="team-results-empty">Type at least two characters to search the accounts saved in the database.</p>';
+  $('teamModal').classList.remove('hidden');
+  $('teamSearch').focus();
+}
+function closeTeamPicker(){
+  clearTimeout(teamSearchTimer);
+  $('teamModal').classList.add('hidden');
+}
+function teamResultsMarkup(){
+  if(!teamSearchHits.length){
+    return '<p class="team-results-empty">No account matches that search.</p>';
+  }
+  const e=events.find(x=>x.id===activeEventId)||{people:[]};
+  const members=new Map((e.people||[]).map(person=>[String(person.id),person]));
+  return teamSearchHits.map(person=>{
+    const id=String(person.id);
+    const member=members.get(id);
+    const verb=member?'Move to ':'Add as ';
+    return `<div class="team-result${member?' team-result-current':''}">
+      <div class="team-result-copy"><strong>${escapeHTML(person.name)}</strong><span>${escapeHTML(person.email)}</span>${member?`<span>Currently ${escapeHTML(member.role)}</span>`:''}</div>
+      <div class="team-result-actions">
+        <button type="button" data-add-member="${escapeHTML(id)}">${verb}${escapeHTML(teamPickerRole)}</button>
+        ${member&&!member.creator?`<button type="button" class="team-result-remove" data-drop-member="${escapeHTML(id)}">Remove</button>`:''}
+      </div>
+    </div>`;
+  }).join('');
+}
+async function runTeamSearch(){
+  const eventId=activeEventId;
+  if(!eventId)return;
+  const query=$('teamSearch').value.trim();
+  if(query.length<2){
+    teamSearchHits=[];
+    $('teamResults').innerHTML='<p class="team-results-empty">Type at least two characters to search the accounts saved in the database.</p>';
+    return;
+  }
+  const result=await apiRequest('/api/v1/events/'+encodeURIComponent(eventId)+'/people?query='+encodeURIComponent(query));
+  if(!result.ok){
+    teamSearchHits=[];
+    $('teamResults').innerHTML=`<p class="team-results-empty">${escapeHTML(result.status===403?'Only the event creator can search for people.':result.message||'People could not be loaded.')}</p>`;
+    return;
+  }
+  teamSearchHits=Array.isArray(result.data)?result.data:[];
+  $('teamResults').innerHTML=teamResultsMarkup();
+}
+async function assignMember(userId,role){
+  if(!activeEventId)return false;
+  const result=await apiRequest('/api/v1/events/'+encodeURIComponent(activeEventId)+
+    '/members/'+encodeURIComponent(userId),{method:'PUT',body:{role}});
+  if(!result.ok){
+    showToast(result.status===403?'Only the creator can change the event team.':result.message||'That person could not be added.');
+    return false;
+  }
+  await loadEvents();
+  return true;
+}
+async function removeMember(userId){
+  if(!activeEventId)return;
+  const e=events.find(x=>x.id===activeEventId);
+  const person=(e?.people||[]).find(member=>String(member.id)===String(userId));
+  if(!confirm(`Remove ${person?.name||'this person'} from the event team? The event and its other members stay as they are.`))return;
+  const result=await apiRequest('/api/v1/events/'+encodeURIComponent(activeEventId)+
+    '/members/'+encodeURIComponent(userId),{method:'DELETE'});
+  if(!result.ok){
+    showToast(result.status===403?'Only the creator can change the event team.':result.message||'That person could not be removed.');
+    return;
+  }
+  await loadEvents();
+  if(!$('teamModal').classList.contains('hidden'))$('teamResults').innerHTML=teamResultsMarkup();
+  showToast('Removed from the event team.');
+}
+$('teamRoleSelect').addEventListener('change',event=>{
+  teamPickerRole=event.target.value;
+  $('teamModalTitle').textContent='Add a '+teamPickerRole.toLowerCase();
+  $('teamResults').innerHTML=teamSearchHits.length?teamResultsMarkup():$('teamResults').innerHTML;
+});
+$('teamSearch').addEventListener('input',()=>{
+  clearTimeout(teamSearchTimer);
+  teamSearchTimer=setTimeout(runTeamSearch,250);
+});
+$('teamResults').addEventListener('click',async event=>{
+  const add=event.target.closest('[data-add-member]');
+  if(add){
+    const person=teamSearchHits.find(hit=>String(hit.id)===add.dataset.addMember);
+    const done=await assignMember(add.dataset.addMember,teamPickerRole);
+    if(done){
+      $('teamResults').innerHTML=teamResultsMarkup();
+      showToast(`${person?.name||'That person'} is now a ${teamPickerRole.toLowerCase()}.`);
+    }
+    return;
+  }
+  const drop=event.target.closest('[data-drop-member]');
+  if(drop)await removeMember(drop.dataset.dropMember);
+});
+$('closeTeamModal').addEventListener('click',closeTeamPicker);
+$('cancelTeamModal').addEventListener('click',closeTeamPicker);
+$('teamModal').addEventListener('click',event=>{if(event.target===$('teamModal'))closeTeamPicker();});
+
 
 
 // Authentication is handled by the Spring Boot API on this origin, so the

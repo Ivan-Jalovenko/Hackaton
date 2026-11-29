@@ -87,18 +87,31 @@
 
             <div class="team-grid">
               <section class="team-card" aria-labelledby="hostsTitle">
-                <div class="team-card-icon host-icon">♙</div>
-                <div class="eyebrow">THE PEOPLE BEHIND THE EVENT</div>
+                <div class="team-card-head">
+                  <div class="eyebrow">THE PEOPLE BEHIND THE EVENT</div>
+                  <button type="button" class="team-add-button hidden" data-team-add="Host" aria-label="Add a host" title="Add a host">＋</button>
+                </div>
                 <h2 id="hostsTitle">Hosts</h2>
                 <p class="team-hint">Tap a profile to see who is hosting.</p>
-                <div id="hostList" class="people-list" aria-label="Event hosts"></div>
+                <div id="hostList" class="people-list" data-team-list="Host" aria-label="Event hosts"></div>
               </section>
               <section class="team-card" aria-labelledby="coordinatorsTitle">
-                <div class="team-card-icon coordinator-icon">✳</div>
-                <div class="eyebrow">EVENT ORGANISATION</div>
+                <div class="team-card-head">
+                  <div class="eyebrow">EVENT ORGANISATION</div>
+                  <button type="button" class="team-add-button hidden" data-team-add="Coordinator" aria-label="Add a coordinator" title="Add a coordinator">＋</button>
+                </div>
                 <h2 id="coordinatorsTitle">Coordinators</h2>
                 <p class="team-hint">Tap a profile to see who is coordinating.</p>
-                <div id="coordinatorList" class="people-list" aria-label="Event coordinators"></div>
+                <div id="coordinatorList" class="people-list" data-team-list="Coordinator" aria-label="Event coordinators"></div>
+              </section>
+              <section class="team-card" aria-labelledby="participantsTitle">
+                <div class="team-card-head">
+                  <div class="eyebrow">TAKING PART</div>
+                  <button type="button" class="team-add-button hidden" data-team-add="Participant" aria-label="Add a participant" title="Add a participant">＋</button>
+                </div>
+                <h2 id="participantsTitle">Participants</h2>
+                <p class="team-hint">Tap a profile to see who is taking part.</p>
+                <div id="participantList" class="people-list" data-team-list="Participant" aria-label="Event participants"></div>
               </section>
             </div>
           </main>
@@ -204,11 +217,23 @@
   <div id="personModal" class="person-modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="personName">
     <div class="person-dialog">
       <button type="button" class="person-modal-close" id="closePersonModal" aria-label="Close profile">×</button>
-      <div class="person-avatar-large" id="personAvatar" aria-hidden="true">♙</div>
+      <div class="person-avatar-large" id="personAvatar" aria-hidden="true"></div>
       <div class="eyebrow" id="personRole">EVENT HOST</div>
       <h2 id="personName">Team member</h2>
       <p id="personDescription"></p>
       <div class="person-dialog-footer">GATHER EVENT TEAM</div>
+    </div>
+  </div>
+  <div id="teamModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="teamModalTitle">
+    <div class="modal">
+      <div class="modal-heading">
+        <div><div class="eyebrow">EVENT TEAM</div><h2 id="teamModalTitle">Add a coordinator</h2></div>
+        <button class="icon-button" id="closeTeamModal" aria-label="Close">×</button>
+      </div>
+      <label>Find a person<input id="teamSearch" type="search" placeholder="Search accounts by name or email" autocomplete="off" /></label>
+      <label>Add them as<select id="teamRoleSelect"><option value="Host">Host</option><option value="Coordinator">Coordinator</option><option value="Participant">Participant</option></select></label>
+      <div id="teamResults" class="team-results" aria-live="polite"></div>
+      <div class="modal-actions"><button type="button" class="button button-ghost" id="cancelTeamModal">Done</button></div>
     </div>
   </div>
   <div id="toast" class="toast" role="status"></div>

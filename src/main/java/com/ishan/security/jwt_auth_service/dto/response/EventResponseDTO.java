@@ -25,6 +25,7 @@ public record EventResponseDTO(
             OffsetDateTime timeEnd) {
     }
 
-    public record PersonResponseDTO(String name, String role) {
+    /** One membership row: the account, its display name and the role it plays. */
+    public record PersonResponseDTO(long id, String name, String email, String role, boolean creator) {
     }
 }

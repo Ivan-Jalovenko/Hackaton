@@ -32,7 +32,7 @@ public class ParticipantJdbcRepository {
     /** Participants of an event together with the display name of their account. */
     public List<ParticipantProfile> findProfilesByEventId(long eventId) {
         return jdbc.sql("""
-                SELECT p.event_id, p.user_id, p.role, u.name
+                SELECT p.event_id, p.user_id, p.role, u.name, u.email
                 FROM participants p
                 JOIN users u ON u.user_id = p.user_id
                 WHERE p.event_id = ?
@@ -43,7 +43,6 @@ public class ParticipantJdbcRepository {
                 .list();
     }
 
-    /** Ids of the events a user belongs to, so membership checks stay in the database. */
     /**
      * Adds the event to the user's own list. Idempotent: a second call keeps the
      * existing role, so a host stays a host and nobody is added twice.
@@ -78,7 +77,7 @@ public class ParticipantJdbcRepository {
                 .single();
     }
 
-    /** True when the account is the creator of the event. */
+    /** True when the account holds the host role on the event. */
     public boolean isHost(long eventId, long userId) {
         return jdbc.sql("""
                 SELECT EXISTS (SELECT 1 FROM participants
@@ -89,9 +88,29 @@ public class ParticipantJdbcRepository {
                 .single();
     }
 
+    /** The creator is recorded on the event itself, so the role can be changed safely. */
+    public boolean isCreator(long eventId, long userId) {
+        return jdbc.sql("SELECT EXISTS (SELECT 1 FROM events WHERE event_id = ? AND created_by = ?)")
+                .params(eventId, userId)
+                .query(Boolean.class)
+                .single();
+    }
+
+    /** Adds the account with the given role, or moves an existing member to it. */
+    public void assign(long eventId, long userId, Role role) {
+        int updated = jdbc.sql("""
+                UPDATE participants SET role = CAST(? AS "Roles") WHERE event_id = ? AND user_id = ?
+                """)
+                .params(role.name(), eventId, userId)
+                .update();
+        if (updated == 0) {
+            add(eventId, userId, role);
+        }
+    }
+
     public enum Role { Host, Coordinator, Participant }
 
     public record Participant(long eventId, long userId, Role role) {}
 
-    public record ParticipantProfile(long eventId, long userId, Role role, String name) {}
+    public record ParticipantProfile(long eventId, long userId, Role role, String name, String email) {}
 }

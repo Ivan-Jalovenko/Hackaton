@@ -22,11 +22,11 @@ ORDER BY user_id DESC
 LIMIT 20;
 
 -- Create an event in the UI: one event row, one activity row and one Host participant.
-SELECT e.event_id, e.event_name, e.help_contact,
+SELECT e.event_id, e.event_name, e.help_contact, e.created_by,
        COUNT(a.activity_id) AS activities
 FROM events e
 LEFT JOIN activities a ON a.event_id = e.event_id
-GROUP BY e.event_id, e.event_name, e.help_contact
+GROUP BY e.event_id, e.event_name, e.help_contact, e.created_by
 ORDER BY e.event_id DESC;
 
 SELECT e.event_name, a.activity_name, a.activity_location, a.time_start, a.time_end
@@ -35,9 +35,11 @@ JOIN events e ON e.event_id = a.event_id
 ORDER BY a.event_id DESC, a.time_start
 LIMIT 30;
 
-SELECT p.event_id, u.email, u.name, p.role
+SELECT p.event_id, u.email, u.name, p.role,
+       CASE WHEN e.created_by = p.user_id THEN 'creator' ELSE '' END AS ownership
 FROM participants p
 JOIN users u ON u.user_id = p.user_id
+LEFT JOIN events e ON e.event_id = p.event_id
 ORDER BY p.event_id DESC, p.user_id;
 
 -- Log in: an unrevoked session appears. Refresh/logout: the old session is revoked.

@@ -12,12 +12,16 @@ import org.springframework.transaction.annotation.Transactional;
 import com.ishan.security.jwt_auth_service.dto.request.ActivityCreateDTO;
 import com.ishan.security.jwt_auth_service.dto.request.EventCreateDTO;
 import com.ishan.security.jwt_auth_service.dto.response.EventResponseDTO;
+import com.ishan.security.jwt_auth_service.dto.response.PersonSearchDTO;
 import com.ishan.security.jwt_auth_service.exception.EventAccessDeniedException;
 import com.ishan.security.jwt_auth_service.exception.EventNotFoundException;
+import com.ishan.security.jwt_auth_service.exception.UserNotFoundException;
 import com.ishan.security.jwt_auth_service.repository.ActivityJdbcRepository;
 import com.ishan.security.jwt_auth_service.repository.EventJdbcRepository;
 import com.ishan.security.jwt_auth_service.repository.ParticipantJdbcRepository;
 import com.ishan.security.jwt_auth_service.repository.ParticipantJdbcRepository.Role;
+import com.ishan.security.jwt_auth_service.repository.UserRepository;
+import com.ishan.security.jwt_auth_service.repository.UserSearchJdbcRepository;
 
 import lombok.RequiredArgsConstructor;
 
@@ -31,10 +35,13 @@ public class EventService {
 
     private static final String DEFAULT_LOCATION = "To be announced";
     private static final String DEFAULT_HELP_CONTACT = "hello@example.com";
+    private static final int SEARCH_LIMIT = 8;
 
     private final EventJdbcRepository eventRepository;
     private final ActivityJdbcRepository activityRepository;
     private final ParticipantJdbcRepository participantRepository;
+    private final UserSearchJdbcRepository userSearchRepository;
+    private final UserRepository userRepository;
 
     /**
      * The caller's own feed. Membership decides visibility, so a brand-new account
@@ -70,14 +77,13 @@ public class EventService {
         return findEventFor(eventId, userId);
     }
 
-    /**
-     * Removes the event from the caller's list only. The event keeps existing for its
+    /** Removes the event from the caller's list only. The event keeps existing for its
      * creator and the other members; only the creator can delete it outright.
      */
     @Transactional
     public void leaveEvent(long eventId, long userId) {
         requireMember(eventId, userId);
-        if (participantRepository.isHost(eventId, userId)) {
+        if (participantRepository.isCreator(eventId, userId)) {
             throw new IllegalArgumentException(
                     "You created this event, so it can only be deleted, not just removed from your list");
         }
@@ -89,7 +95,8 @@ public class EventService {
     public EventResponseDTO createEvent(EventCreateDTO request, long creatorUserId) {
         long eventId = eventRepository.create(request.getName().trim(),
                 blankToNull(request.getDescription()),
-                DEFAULT_HELP_CONTACT);
+                DEFAULT_HELP_CONTACT,
+                creatorUserId);
         OffsetDateTime start = parseStart(request.getDate(), request.getTime(), null);
         activityRepository.create(eventId, request.getName().trim(), request.getVenue().trim(), start, start.plusHours(1));
         participantRepository.add(eventId, creatorUserId, Role.Host);
@@ -110,8 +117,36 @@ public class EventService {
 
     @Transactional
     public void deleteEvent(long eventId, long actorUserId) {
-        requireHost(eventId, actorUserId);
+        requireCreator(eventId, actorUserId);
         eventRepository.delete(eventId);
+    }
+
+    /**
+     * Adds an account to the event team or moves an existing member to another role
+     * (host, coordinator or participant). Only the creator may change the team.
+     */
+    @Transactional
+    public EventResponseDTO addOrUpdateMember(long eventId, long userId, String role, long actorUserId) {
+        requireCreator(eventId, actorUserId);
+        if (userId == actorUserId) {
+            throw new IllegalArgumentException("You already belong to this event as its creator");
+        }
+        if (!userRepository.existsById(userId)) {
+            throw new UserNotFoundException("No account with that id was found");
+        }
+        participantRepository.assign(eventId, userId, Role.valueOf(role));
+        return findEventFor(eventId, actorUserId);
+    }
+
+    /** Removes one account from the event; the event itself and its creator stay. */
+    @Transactional
+    public EventResponseDTO removeMember(long eventId, long userId, long actorUserId) {
+        requireCreator(eventId, actorUserId);
+        if (participantRepository.isCreator(eventId, userId)) {
+            throw new IllegalArgumentException("The creator cannot be removed from their own event");
+        }
+        participantRepository.leave(eventId, userId);
+        return findEventFor(eventId, actorUserId);
     }
 
     @Transactional
@@ -139,10 +174,34 @@ public class EventService {
         return findEventFor(eventId, actorUserId);
     }
 
+    /**
+     * Looks up accounts for the team picker. Only the event's creator may search, so
+     * the account directory is never exposed to everybody.
+     */
+    @Transactional(readOnly = true)
+    public List<PersonSearchDTO> searchPeople(long eventId, String query, long actorUserId) {
+        requireCreator(eventId, actorUserId);
+        String needle = query == null ? "" : query.trim();
+        if (needle.length() < 2) {
+            return List.of();
+        }
+        return userSearchRepository.search(needle, actorUserId, SEARCH_LIMIT).stream()
+                .map(user -> new PersonSearchDTO(user.userId(), user.name(), user.email()))
+                .toList();
+    }
+
     private EventResponseDTO findEventFor(long eventId, Long viewerUserId) {
         return eventRepository.findById(eventId)
                 .map(event -> toResponse(event, viewerUserId))
                 .orElseThrow(() -> new EventNotFoundException(eventId));
+    }
+
+    /** Only the creator may delete the event or change who belongs to it. */
+    private void requireCreator(long eventId, long actorUserId) {
+        eventRepository.findById(eventId).orElseThrow(() -> new EventNotFoundException(eventId));
+        if (!participantRepository.isCreator(eventId, actorUserId)) {
+            throw new EventAccessDeniedException(eventId);
+        }
     }
 
     private void requireHost(long eventId, long actorUserId) {
@@ -173,16 +232,25 @@ public class EventService {
 
         List<ParticipantJdbcRepository.ParticipantProfile> profiles = participantRepository
                 .findProfilesByEventId(event.eventId());
+        boolean owner = viewerUserId != null && viewerUserId.equals(event.createdBy());
         List<EventResponseDTO.PersonResponseDTO> people = profiles.stream()
-                .map(person -> new EventResponseDTO.PersonResponseDTO(person.name(), person.role().name()))
+                .map(person -> new EventResponseDTO.PersonResponseDTO(
+                        person.userId(),
+                        person.name(),
+                        // Only the creator manages the team, so only they need the addresses.
+                        owner ? person.email() : null,
+                        person.role().name(),
+                        isCreator(event, person.userId())))
                 .toList();
-        boolean owner = viewerUserId != null && profiles.stream()
-                .anyMatch(person -> person.userId() == viewerUserId && person.role() == Role.Host);
         boolean joined = viewerUserId != null && profiles.stream()
                 .anyMatch(person -> person.userId() == viewerUserId);
 
         return new EventResponseDTO(event.eventId(), event.eventName(), event.eventDescription(),
                 event.helpContact(), activities, people, owner, joined);
+    }
+
+    private static boolean isCreator(EventJdbcRepository.Event event, long userId) {
+        return event.createdBy() != null && event.createdBy() == userId;
     }
 
     /** The UI sends a calendar day and wall-clock time, which are stored as the server zone. */

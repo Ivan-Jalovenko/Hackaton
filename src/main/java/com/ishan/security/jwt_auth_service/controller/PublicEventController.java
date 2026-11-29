@@ -13,12 +13,16 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.ishan.security.jwt_auth_service.dto.request.ActivityCreateDTO;
 import com.ishan.security.jwt_auth_service.dto.request.EventCreateDTO;
+import com.ishan.security.jwt_auth_service.dto.request.MemberUpsertDTO;
 import com.ishan.security.jwt_auth_service.dto.response.ApiResponseDTO;
 import com.ishan.security.jwt_auth_service.dto.response.EventResponseDTO;
+import com.ishan.security.jwt_auth_service.dto.response.PersonSearchDTO;
+import com.ishan.security.jwt_auth_service.exception.EventAccessDeniedException;
 import com.ishan.security.jwt_auth_service.model.UserPrincipal;
 import com.ishan.security.jwt_auth_service.service.EventService;
 
@@ -101,6 +105,41 @@ public class PublicEventController {
             @AuthenticationPrincipal UserPrincipal principal, HttpServletRequest request) {
         return ok("Activity removed",
                 eventService.deleteActivity(eventId, activityId, principal.getUser().getUserId()), request);
+    }
+
+    /** Account search for the team picker; only the event's creator may use it. */
+    @GetMapping("/{eventId}/people")
+    public ApiResponseDTO<List<PersonSearchDTO>> searchPeople(@PathVariable long eventId,
+            @RequestParam(name = "query", defaultValue = "") String query,
+            @AuthenticationPrincipal UserPrincipal principal, HttpServletRequest request) {
+        return ok("Accounts loaded",
+                eventService.searchPeople(eventId, query, requireAccount(principal, eventId)), request);
+    }
+
+    /** Adds an account to the event team or changes the role it already has. */
+    @PutMapping("/{eventId}/members/{userId}")
+    public ApiResponseDTO<EventResponseDTO> assignMember(@PathVariable long eventId, @PathVariable long userId,
+            @Valid @RequestBody MemberUpsertDTO body, @AuthenticationPrincipal UserPrincipal principal,
+            HttpServletRequest request) {
+        return ok("Team updated",
+                eventService.addOrUpdateMember(eventId, userId, body.getRole(),
+                        requireAccount(principal, eventId)),
+                request);
+    }
+
+    /** Removes one account from the event team; the event stays with its creator. */
+    @DeleteMapping("/{eventId}/members/{userId}")
+    public ApiResponseDTO<EventResponseDTO> removeMember(@PathVariable long eventId, @PathVariable long userId,
+            @AuthenticationPrincipal UserPrincipal principal, HttpServletRequest request) {
+        return ok("Member removed",
+                eventService.removeMember(eventId, userId, requireAccount(principal, eventId)), request);
+    }
+
+    private static long requireAccount(UserPrincipal principal, long eventId) {
+        if (principal == null) {
+            throw new EventAccessDeniedException(eventId);
+        }
+        return principal.getUser().getUserId();
     }
 
     private static <T> ApiResponseDTO<T> ok(String message, T data, HttpServletRequest request) {

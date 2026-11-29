@@ -16,10 +16,12 @@ import org.springframework.test.context.ActiveProfiles;
 import com.ishan.security.jwt_auth_service.dto.request.ActivityCreateDTO;
 import com.ishan.security.jwt_auth_service.dto.request.EventCreateDTO;
 import com.ishan.security.jwt_auth_service.dto.response.EventResponseDTO;
+import com.ishan.security.jwt_auth_service.dto.response.PersonSearchDTO;
 import com.ishan.security.jwt_auth_service.enums.UserRole;
 import com.ishan.security.jwt_auth_service.exception.EmailAlreadyExistsException;
 import com.ishan.security.jwt_auth_service.exception.EventAccessDeniedException;
 import com.ishan.security.jwt_auth_service.exception.EventNotFoundException;
+import com.ishan.security.jwt_auth_service.exception.UserNotFoundException;
 import com.ishan.security.jwt_auth_service.repository.ActivityJdbcRepository;
 import com.ishan.security.jwt_auth_service.repository.EventJdbcRepository;
 import com.ishan.security.jwt_auth_service.repository.ParticipantJdbcRepository;
@@ -70,8 +72,9 @@ class NeonSchemaCompatibilityTest {
         assertThat(created.activities().getFirst().timeStart().toInstant())
                 .isEqualTo(OffsetDateTime.parse("2027-05-12T09:30:00Z").toInstant());
         assertThat(created.owner()).isTrue();
-        assertThat(created.people()).containsExactly(
-                new EventResponseDTO.PersonResponseDTO("Creator", "Host"));
+        assertThat(created.people()).extracting(EventResponseDTO.PersonResponseDTO::name,
+                EventResponseDTO.PersonResponseDTO::role, EventResponseDTO.PersonResponseDTO::creator)
+                .containsExactly(tuple("Creator", "Host", true));
         assertThat(eventService.listEvents(null)).isEmpty();
         assertThat(eventService.listEvents(userId))
                 .extracting(EventResponseDTO::id).containsExactly(created.id());
@@ -180,6 +183,58 @@ class NeonSchemaCompatibilityTest {
     }
 
     @Test
+    void theCreatorCanSearchPeopleAndBuildTheEventTeam() {
+        authService.registerUser("lead@example.com", "Strong!Pass123", "Team Lead");
+        authService.registerUser("anna.coordinator@example.com", "Strong!Pass123", "Anna Coordinator");
+        authService.registerUser("pete.helper@example.com", "Strong!Pass123", "Pete Helper");
+        long leadId = users.findByEmail("lead@example.com").orElseThrow().getUserId();
+        long annaId = users.findByEmail("anna.coordinator@example.com").orElseThrow().getUserId();
+        long peteId = users.findByEmail("pete.helper@example.com").orElseThrow().getUserId();
+        long eventId = eventService.createEvent(
+                new EventCreateDTO("Team event", null, "Hall", "2027-05-12", "09:00"), leadId).id();
+
+        assertThat(eventService.searchPeople(eventId, "a", leadId)).isEmpty();
+        assertThat(eventService.searchPeople(eventId, "anna", leadId))
+                .extracting(PersonSearchDTO::name).containsExactly("Anna Coordinator");
+        assertThat(eventService.searchPeople(eventId, "example.com", leadId))
+                .extracting(PersonSearchDTO::id).doesNotContain(leadId);
+        assertThatThrownBy(() -> eventService.searchPeople(eventId, "anna", annaId))
+                .isInstanceOf(EventAccessDeniedException.class);
+
+        var withCoordinator = eventService.addOrUpdateMember(eventId, annaId, "Coordinator", leadId);
+        assertThat(withCoordinator.people())
+                .extracting(EventResponseDTO.PersonResponseDTO::name, EventResponseDTO.PersonResponseDTO::role)
+                .containsExactly(tuple("Team Lead", "Host"), tuple("Anna Coordinator", "Coordinator"));
+        assertThat(withCoordinator.people()).filteredOn(EventResponseDTO.PersonResponseDTO::creator)
+                .extracting(EventResponseDTO.PersonResponseDTO::name).containsExactly("Team Lead");
+
+        var withParticipant = eventService.addOrUpdateMember(eventId, peteId, "Participant", leadId);
+        assertThat(withParticipant.people()).hasSize(3);
+        assertThat(eventService.listEvents(peteId)).extracting(EventResponseDTO::id).containsExactly(eventId);
+
+        var moved = eventService.addOrUpdateMember(eventId, peteId, "Host", leadId);
+        assertThat(moved.people())
+                .filteredOn(person -> person.name().equals("Pete Helper"))
+                .extracting(EventResponseDTO.PersonResponseDTO::role).containsExactly("Host");
+        assertThat(participants.findByEventId(eventId)).hasSize(3);
+
+        var afterRemoval = eventService.removeMember(eventId, peteId, leadId);
+        assertThat(afterRemoval.people()).hasSize(2);
+        assertThat(eventService.listEvents(peteId)).isEmpty();
+        assertThat(events.findById(eventId)).isPresent();
+
+        assertThatThrownBy(() -> eventService.addOrUpdateMember(eventId, peteId, "Host", annaId))
+                .isInstanceOf(EventAccessDeniedException.class);
+        assertThatThrownBy(() -> eventService.removeMember(eventId, leadId, leadId))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("creator");
+        assertThatThrownBy(() -> eventService.addOrUpdateMember(eventId, leadId, "Participant", leadId))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> eventService.addOrUpdateMember(eventId, 987654L, "Host", leadId))
+                .isInstanceOf(UserNotFoundException.class);
+    }
+
+    @Test
     void anEventCanHoldManyActivitiesAndOneCanBeRemovedOnItsOwn() {
         authService.registerUser("multi@example.com", "Strong!Pass123", "Multi");
         long userId = users.findByEmail("multi@example.com").orElseThrow().getUserId();
@@ -226,8 +281,8 @@ class NeonSchemaCompatibilityTest {
 
     @Test
     void activitiesAreReadInScheduleOrderForTheirEvent() {
-        long eventId = events.create("Schedule", null, null);
-        long otherEventId = events.create("Other event", null, null);
+        long eventId = events.create("Schedule", null, null, null);
+        long otherEventId = events.create("Other event", null, null, null);
         var start = OffsetDateTime.parse("2026-11-28T10:00:00+01:00");
         activities.create(eventId, "Closing", "Hall", start.plusHours(2), start.plusHours(3));
         activities.create(eventId, "Opening", "Hall", start, start.plusHours(1));
@@ -244,11 +299,11 @@ class NeonSchemaCompatibilityTest {
     void eventAndParticipantRepositoriesUseTheExplicitSchema() {
         authService.registerUser("host@example.com", "Strong!Pass123", "Event Host");
         long userId = users.findByEmail("host@example.com").orElseThrow().getUserId();
-        long eventId = events.create("Gather", null, null);
+        long eventId = events.create("Gather", null, null, userId);
 
         participants.add(eventId, userId, ParticipantJdbcRepository.Role.Host);
 
-        var event = new EventJdbcRepository.Event(eventId, "Gather", null, null);
+        var event = new EventJdbcRepository.Event(eventId, "Gather", null, null, userId);
         assertThat(events.findById(eventId)).contains(event);
         assertThat(events.findAll()).contains(event);
         assertThat(participants.findByEventId(eventId)).containsExactly(

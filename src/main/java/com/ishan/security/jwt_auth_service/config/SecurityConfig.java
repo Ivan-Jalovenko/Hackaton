@@ -78,6 +78,9 @@ public class SecurityConfig {
                                 "/api/v1/auth/**")
                         .permitAll()
                         // The catalogue is readable without an account; writes are authenticated.
+                        // Looking accounts up for the team picker always needs an account.
+                        .requestMatchers(HttpMethod.GET, "/api/v1/events/*/people")
+                        .authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/v1/events/**")
                         .permitAll()
                         // The single-page frontend and its email/recovery entry points are public.
