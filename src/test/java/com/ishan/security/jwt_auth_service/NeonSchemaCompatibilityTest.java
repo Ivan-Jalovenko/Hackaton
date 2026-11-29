@@ -180,6 +180,32 @@ class NeonSchemaCompatibilityTest {
     }
 
     @Test
+    void anEventCanHoldManyActivitiesAndOneCanBeRemovedOnItsOwn() {
+        authService.registerUser("multi@example.com", "Strong!Pass123", "Multi");
+        long userId = users.findByEmail("multi@example.com").orElseThrow().getUserId();
+        long eventId = eventService.createEvent(
+                new EventCreateDTO("Conference", null, "Hall", "2027-05-12", "09:00"), userId).id();
+
+        eventService.addActivity(eventId,
+                new ActivityCreateDTO("Opening keynote", "Main hall", "2027-05-12", "10:00", "11:00"), userId);
+        eventService.addActivity(eventId,
+                new ActivityCreateDTO("Lunch", "Atrium", "2027-05-12", "12:00", "13:00"), userId);
+        var withThree = eventService.addActivity(eventId,
+                new ActivityCreateDTO("Panel", "Room B", "2027-05-12", "14:00", "15:30"), userId);
+
+        assertThat(withThree.activities()).extracting(EventResponseDTO.ActivityResponseDTO::name)
+                .containsExactly("Conference", "Opening keynote", "Lunch", "Panel");
+
+        long lunchId = withThree.activities().stream()
+                .filter(activity -> activity.name().equals("Lunch"))
+                .findFirst().orElseThrow().id();
+        var afterRemoval = eventService.deleteActivity(eventId, lunchId, userId);
+
+        assertThat(afterRemoval.activities()).extracting(EventResponseDTO.ActivityResponseDTO::name)
+                .containsExactly("Conference", "Opening keynote", "Panel");
+    }
+
+    @Test
     void addingAnActivityFailsWhenTheEndIsNotAfterTheStart() {
         authService.registerUser("planner@example.com", "Strong!Pass123", "Planner");
         long userId = users.findByEmail("planner@example.com").orElseThrow().getUserId();

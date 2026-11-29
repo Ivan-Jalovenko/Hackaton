@@ -247,22 +247,63 @@ $('leaveEventBtn').addEventListener('click',()=>{if(activeEventId)leaveEvent(act
 $('deleteEventBtn').addEventListener('click',()=>{if(activeEventId)deleteEvent(activeEventId)});
 // Admin quick-edit panel: opens from the gear button displayed in admin mode.
 function addAdminTools(){const top=$('detailTitle').parentElement;const gear=document.createElement('button');gear.className='gear-button';gear.id='adminGear';gear.type='button';gear.title='Edit event';gear.textContent='⚙';top.appendChild(gear);gear.addEventListener('click',openAdminEditor)}
+// One row of the repeatable session editor. Empty rows are ignored on save.
+function sessionRowMarkup(fallbackDate,values){
+  const v=values||{};
+  return `<div class="session-row" data-session-row>
+    <button type="button" class="remove-session-row" data-remove-session-row aria-label="Discard this session" title="Discard this session">×</button>
+    <label>Session name<input name="sessionName" maxlength="255" placeholder="e.g. Opening keynote" value="${escapeHTML(v.name||'')}"></label>
+    <div class="form-row"><label>Date<input name="sessionDate" type="date" value="${escapeHTML(v.date||fallbackDate)}"></label><label>Room<input name="room" maxlength="255" placeholder="Room name" value="${escapeHTML(v.room||'')}"></label></div>
+    <div class="form-row"><label>Start<input name="start" type="time" value="${escapeHTML(v.start||'09:00')}"></label><label>End<input name="end" type="time" value="${escapeHTML(v.end||'10:00')}"></label></div>
+  </div>`;
+}
+// An event can hold many activities, so the editor shows them all and lets the
+// host queue as many new ones as needed in a single save.
+function existingSessionMarkup(sessions){
+  if(!sessions.length)return '<p class="modal-hint">No sessions yet. Add the first one below.</p>';
+  return sessions.map(s=>`<div class="existing-session">
+      <div class="existing-session-copy"><strong>${escapeHTML(s.name)}</strong><span>${escapeHTML(formatDate(s.date,{day:'numeric',month:'short'}))} · ${escapeHTML(s.start||'TBA')}${s.end?'–'+escapeHTML(s.end):''} · ${escapeHTML(s.room||'TBA')}</span></div>
+      <label class="existing-session-remove" title="Remove this session when saving"><input type="checkbox" name="removeSession" value="${escapeHTML(s.id)}" /> Remove</label>
+    </div>`).join('');
+}
 function openAdminEditor(){
   const e=events.find(x=>x.id===activeEventId);
   if(!e)return;
   const form=$('eventForm');
   form.dataset.mode='edit';
   $('modalTitle').textContent='Manage event';
+  const sessions=e.sessions||[];
   form.innerHTML=`<label>Event name<input name="name" required maxlength="70" value="${escapeHTML(e.name)}"></label>
     <label>Description<textarea name="description" rows="3">${escapeHTML(e.description)}</textarea></label>
     <div class="form-row"><label>Date<input name="date" type="date" required value="${escapeHTML(e.date)}"></label><label>Start time<input name="time" type="time" required value="${escapeHTML(e.time)}"></label></div>
     <label>Venue<input name="venue" required value="${escapeHTML(e.venue)}"></label>
-    <div class="admin-session-editor"><div class="eyebrow">ADD A SCHEDULE SESSION</div>
-      <label>Session name<input name="sessionName" placeholder="e.g. Opening keynote"></label>
-      <div class="form-row"><label>Session date<input name="sessionDate" type="date" value="${escapeHTML(e.date)}"></label><label>Room<input name="room" placeholder="Room name"></label></div>
-      <div class="form-row"><label>Start<input name="start" type="time" value="09:00"></label><label>End<input name="end" type="time" value="10:00"></label></div>
+    <div class="admin-session-editor"><div class="eyebrow">SCHEDULE SESSIONS</div>
+      <div class="existing-sessions">${existingSessionMarkup(sessions)}</div>
+      <div class="session-rows" id="sessionRows"></div>
+      <button type="button" class="button button-ghost add-session-button" id="addSessionRow" type="button">+ Add another session</button>
     </div>
     <div class="modal-actions"><button type="button" class="button button-ghost" id="cancelEdit">Cancel</button><button type="submit" class="button button-primary">Save changes →</button></div>`;
+  const rows=$('sessionRows');
+  const addRow=values=>{rows.insertAdjacentHTML('beforeend',sessionRowMarkup(e.date,values));};
+  addRow();
+  $('addSessionRow').addEventListener('click',()=>{
+    addRow();
+    const added=rows.lastElementChild;
+    added?.querySelector('input[name="sessionName"]')?.focus();
+    added?.scrollIntoView({behavior:'smooth',block:'nearest'});
+  });
+  rows.addEventListener('click',event=>{
+    const remove=event.target.closest('[data-remove-session-row]');
+    if(!remove)return;
+    const row=remove.closest('[data-session-row]');
+    // Keep one blank row so the form never loses the place to type a session.
+    if(rows.children.length===1)row.querySelectorAll('input').forEach(input=>{if(input.type!=='time')input.value='';});
+    else row.remove();
+  });
+  const collectRows=()=>[...rows.querySelectorAll('[data-session-row]')].map(row=>{
+    const read=name=>String(row.querySelector(`[name="${name}"]`)?.value||'').trim();
+    return {name:read('sessionName'),room:read('room'),date:read('sessionDate'),start:read('start'),end:read('end')};
+  }).filter(session=>session.name);
   const resetForm=()=>{closeModal();form.onsubmit=null;form.dataset.mode='create';form.innerHTML=CREATE_FORM_HTML;};
   form.onsubmit=async ev=>{
     ev.preventDefault();
@@ -275,17 +316,24 @@ function openAdminEditor(){
       date:String(data.get('date')||''),
       time:String(data.get('time')||'')
     };
+    const pending=collectRows();
+    const backwards=pending.find(session=>session.end&&session.end<=session.start);
+    if(backwards){showToast(`“${backwards.name}” must end after it starts.`);return;}
+    const removeIds=data.getAll('removeSession').map(String);
     setBusy(submit,true);
     const saved=await apiRequest('/api/v1/events/'+encodeURIComponent(e.id),{method:'PUT',body});
     if(!saved.ok){setBusy(submit,false);showToast(saved.message||'The event could not be saved.');return;}
-    const sessionName=String(data.get('sessionName')||'').trim();
-    if(sessionName){
+    for(const activityId of removeIds){
+      const removed=await apiRequest('/api/v1/events/'+encodeURIComponent(e.id)+'/activities/'+encodeURIComponent(activityId),{method:'DELETE'});
+      if(!removed.ok){setBusy(submit,false);showToast(removed.message||'A session could not be removed.');return;}
+    }
+    for(const session of pending){
       const activity=await apiRequest('/api/v1/events/'+encodeURIComponent(e.id)+'/activities',{method:'POST',body:{
-        name:sessionName,
-        location:String(data.get('room')||'').trim()||'To be announced',
-        date:String(data.get('sessionDate')||body.date),
-        start:String(data.get('start')||'09:00'),
-        end:String(data.get('end')||'')
+        name:session.name,
+        location:session.room||'To be announced',
+        date:session.date||body.date,
+        start:session.start||'09:00',
+        end:session.end||''
       }});
       if(!activity.ok){setBusy(submit,false);showToast(activity.message||'The session could not be added.');return;}
     }
@@ -293,7 +341,12 @@ function openAdminEditor(){
     resetForm();
     await loadEvents();
     renderDetail();
-    showToast(sessionName?'Event and session saved to the database.':'Event details saved to the database.');
+    const saved0=[];
+    if(pending.length)saved0.push(pending.length===1?'1 session':pending.length+' sessions');
+    if(removeIds.length)saved0.push(removeIds.length+' removed');
+    showToast(saved0.length
+      ? 'Event saved with '+saved0.join(' and ')+'.'
+      : 'Event details saved to the database.');
   };
   $('eventModal').classList.remove('hidden');
   $('cancelEdit').addEventListener('click',resetForm);

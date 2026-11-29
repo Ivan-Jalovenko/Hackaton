@@ -135,6 +135,9 @@ plain static files.
 - Event discovery cards loaded from the API, search and date filter
 - Event detail page with schedule table, host/coordinator profile dialogs and help contact
 - Creating events from the toolbar button, plus host editing of details and sessions
+- Any number of schedule sessions per event: the host editor lists the existing ones and
+  queues as many new rows as needed in a single save. Ticking **Remove** next to an
+  existing session deletes just that activity; the event itself stays.
 - Responsive desktop and mobile navigation
 - Account entry page with Login, Sign up, Forgot password, Set new password and Account panels
 
