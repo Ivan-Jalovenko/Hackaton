@@ -72,6 +72,7 @@ class NeonSchemaCompatibilityTest {
         assertThat(created.activities().getFirst().timeStart().toInstant())
                 .isEqualTo(OffsetDateTime.parse("2027-05-12T09:30:00Z").toInstant());
         assertThat(created.owner()).isTrue();
+        assertThat(created.canEdit()).isTrue();
         assertThat(created.people()).extracting(EventResponseDTO.PersonResponseDTO::name,
                 EventResponseDTO.PersonResponseDTO::role, EventResponseDTO.PersonResponseDTO::creator)
                 .containsExactly(tuple("Creator", "Host", true));
@@ -102,6 +103,7 @@ class NeonSchemaCompatibilityTest {
 
         assertThat(joined.joined()).isTrue();
         assertThat(joined.owner()).isFalse();
+        assertThat(joined.canEdit()).isFalse();
         assertThat(eventService.listEvents(joinerId)).extracting(EventResponseDTO::id)
                 .containsExactly(eventId);
         assertThat(eventService.listEvents(hostId)).extracting(EventResponseDTO::id)
@@ -217,6 +219,17 @@ class NeonSchemaCompatibilityTest {
                 .filteredOn(person -> person.name().equals("Pete Helper"))
                 .extracting(EventResponseDTO.PersonResponseDTO::role).containsExactly("Host");
         assertThat(participants.findByEventId(eventId)).hasSize(3);
+
+        // A host the creator added may now run the event; a coordinator still may not.
+        assertThat(eventService.findEvent(eventId, leadId).canEdit()).isTrue();
+        assertThat(eventService.findEvent(eventId, peteId).canEdit()).isTrue();
+        assertThat(eventService.findEvent(eventId, annaId).canEdit()).isFalse();
+        var editedByHost = eventService.updateEvent(eventId,
+                new EventCreateDTO("Team event, revised", null, "Hall", "2027-05-12", "09:00"), peteId);
+        assertThat(editedByHost.name()).isEqualTo("Team event, revised");
+        assertThatThrownBy(() -> eventService.updateEvent(eventId,
+                new EventCreateDTO("Not allowed", null, "Hall", "2027-05-12", "09:00"), annaId))
+                .isInstanceOf(EventAccessDeniedException.class);
 
         var afterRemoval = eventService.removeMember(eventId, peteId, leadId);
         assertThat(afterRemoval.people()).hasSize(2);

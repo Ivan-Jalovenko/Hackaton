@@ -233,20 +233,23 @@ public class EventService {
         List<ParticipantJdbcRepository.ParticipantProfile> profiles = participantRepository
                 .findProfilesByEventId(event.eventId());
         boolean owner = viewerUserId != null && viewerUserId.equals(event.createdBy());
+        boolean joined = viewerUserId != null && profiles.stream()
+                .anyMatch(person -> person.userId() == viewerUserId);
+        // The creator runs the event; every host they add is an administrator of it.
+        boolean canEdit = owner || (joined && profiles.stream()
+                .anyMatch(person -> person.userId() == viewerUserId && person.role() == Role.Host));
         List<EventResponseDTO.PersonResponseDTO> people = profiles.stream()
                 .map(person -> new EventResponseDTO.PersonResponseDTO(
                         person.userId(),
                         person.name(),
-                        // Only the creator manages the team, so only they need the addresses.
-                        owner ? person.email() : null,
+                        // Only accounts that administer the event need the addresses.
+                        canEdit ? person.email() : null,
                         person.role().name(),
                         isCreator(event, person.userId())))
                 .toList();
-        boolean joined = viewerUserId != null && profiles.stream()
-                .anyMatch(person -> person.userId() == viewerUserId);
 
         return new EventResponseDTO(event.eventId(), event.eventName(), event.eventDescription(),
-                event.helpContact(), activities, people, owner, joined);
+                event.helpContact(), activities, people, owner, joined, canEdit);
     }
 
     private static boolean isCreator(EventJdbcRepository.Event event, long userId) {

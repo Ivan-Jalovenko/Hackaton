@@ -1,14 +1,12 @@
 let events = [];
 let eventsStatus = 'loading';
 let activeEventId = null;
-let currentRole = 'user';
 let toastTimer;
 const $ = id => document.getElementById(id);
 function escapeHTML(value=''){return String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function formatDate(value,opts={day:'numeric',month:'short',year:'numeric'}){if(!value)return 'Date to be announced';const d=new Date(value+'T12:00:00');return Number.isNaN(d.getTime())?value:new Intl.DateTimeFormat('en-GB',opts).format(d)}
 function initials(name){return name.split(/\s+/).map(x=>x[0]).slice(0,2).join('').toUpperCase()}
 function showToast(message){const el=$('toast');el.textContent=message;el.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),2600)}
-function setRole(role){currentRole=role;document.body.classList.toggle('is-admin',role==='admin');$('roleSelect').value=role;if($('mobileRoleSelect'))$('mobileRoleSelect').value=role;if(activeEventId)renderDetail();}
 // Activities are stored as wall-clock values in UTC, so both helpers read the UTC fields.
 function dayOf(iso){
   if(!iso)return '';
@@ -32,6 +30,7 @@ function mapApiEvent(api){
     description:api.description||'',
     owner:Boolean(api.owner),
     joined:Boolean(api.joined),
+    canEdit:Boolean(api.canEdit),
     venue:first?.location||'To be announced',
     date:dayOf(first?.timeStart),
     time:clockOf(first?.timeStart),
@@ -109,20 +108,22 @@ function renderDetail(){
 
   const teamPeople=Array.isArray(e.people)?e.people:[];
   const byRole=role=>teamPeople.filter(person=>String(person.role||'').toLowerCase()===role.toLowerCase());
-  // The team is administered from Admin mode, and only by the account that created the event.
-  const canManage=Boolean(e.owner)&&currentRole==='admin';
+  // Only the creator administers the team; every host they add may then edit the event.
+  const canManage=Boolean(e.owner);
   document.querySelectorAll('[data-team-add]').forEach(button=>button.classList.toggle('hidden',!canManage));
-  const avatarMarkup=(person,role)=>`<span class="person-chip${canManage?' person-chip-admin':''}">
-      <button type="button" class="person-avatar-button ${role==='Host'?'host-avatar-button':role==='Coordinator'?'coordinator-avatar-button':'participant-avatar-button'}" data-person-name="${escapeHTML(person.name)}" data-person-email="${escapeHTML(person.email)}" data-person-role="${escapeHTML(role)}" aria-label="Show details for ${escapeHTML(person.name)}" title="${escapeHTML(person.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"></circle><path d="M5 20c.7-4 3-6 7-6s6.3 2 7 6"></path></svg><span class="sr-only">${escapeHTML(person.name)}</span></button>
+  const avatarMarkup=(person,role)=>`<span class="person-chip">
+      <button type="button" class="person-avatar-button ${role==='Host'?'admin-avatar-button':role==='Coordinator'?'coordinator-avatar-button':'participant-avatar-button'}" data-person-name="${escapeHTML(person.name)}" data-person-email="${escapeHTML(person.email)}" data-person-role="${escapeHTML(role)}" aria-label="Show details for ${escapeHTML(person.name)}" title="${escapeHTML(person.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3.5"></circle><path d="M5 20c.7-4 3-6 7-6s6.3 2 7 6"></path></svg><span class="sr-only">${escapeHTML(person.name)}</span></button>
       ${canManage&&!person.creator?`<button type="button" class="person-remove-button" data-remove-member="${escapeHTML(person.id)}" aria-label="Remove ${escapeHTML(person.name)} from the event" title="Remove from the event">×</button>`:''}
     </span>`;
-  const renderTeam=(listId,role,emptyCopy)=>{
+  const renderTeam=(listId,role)=>{
     const people=byRole(role);
-    $(listId).innerHTML=people.map(person=>avatarMarkup(person,role)).join('')||`<span class="team-empty">${emptyCopy}</span>`;
+    $(listId).innerHTML=people.map(person=>avatarMarkup(person,role)).join('');
   };
-  renderTeam('hostList','Host','Hosts will be announced soon.');
-  renderTeam('coordinatorList','Coordinator','Coordinators will be announced soon.');
-  renderTeam('participantList','Participant','Nobody has joined this event yet.');
+  renderTeam('coordinatorList','Coordinator');
+  renderTeam('participantList','Participant');
+  renderTeam('hostList','Host');
+  // The admins row is only useful when somebody administers the event.
+  $('adminRow').classList.toggle('hidden',!byRole('Host').length&&!canManage);
 
   const sessions=e.sessions||[];
   $('scheduleRows').innerHTML=sessions.map((s,index)=>`<tr class="schedule-table-row schedule-tone-${index%4}">
@@ -130,10 +131,13 @@ function renderDetail(){
     <td>${escapeHTML(formatDate(s.date,{day:'numeric',month:'short'}))}</td>
     <td class="table-time">${escapeHTML(s.start||'TBA')}<span>${escapeHTML(s.end||'')}</span></td>
     <td><span class="room-tag">${escapeHTML(s.room||'TBA')}</span></td>
-    <td class="admin-table-col">${currentRole==='admin'?`<button class="row-delete" data-remove-session="${escapeHTML(s.id)}" title="Remove session" aria-label="Remove ${escapeHTML(s.name)}">×</button>`:''}</td>
+    <td class="admin-table-col">${e.canEdit?`<button class="row-delete" data-remove-session="${escapeHTML(s.id)}" title="Remove session" aria-label="Remove ${escapeHTML(s.name)}">×</button>`:''}</td>
   </tr>`).join('');
   $('emptySchedule').classList.toggle('hidden',sessions.length>0);
-  if(currentRole==='admin')$('detailDescription').title='Admin preview';
+  $('emptySchedule').textContent=e.canEdit
+    ? 'No sessions yet. Use “Edit event” to add the first one.'
+    : 'The schedule will be announced soon.';
+  document.body.classList.toggle('can-edit',Boolean(e.canEdit));
 }
 function goHome(){activeEventId=null;$('detailView').classList.add('hidden');$('authView').classList.add('hidden');$('homeView').classList.remove('hidden');window.scrollTo({top:0,behavior:'smooth'});renderHome()}
 const CREATE_FORM_HTML=$('eventForm').innerHTML;
@@ -141,7 +145,6 @@ async function showModal(){
   closeMobileMenu();
   await ensureOnline();
   if(!activeProfile()){showAuth('login');setNotice('loginNotice','Sign in to create and manage events.','error');return;}
-  setRole('admin');
   const form=$('eventForm');form.innerHTML=CREATE_FORM_HTML;form.dataset.mode='create';form.onsubmit=null;
   $('modalTitle').textContent='Create an event';$('eventModal').classList.remove('hidden');
   form.reset();form.elements.date.value=new Date().toISOString().slice(0,10);form.elements.time.value='09:00';form.elements.name.focus();
@@ -199,7 +202,7 @@ async function leaveEvent(id){
 $('eventGrid').addEventListener('click',ev=>{const open=ev.target.closest('[data-open]');const del=ev.target.closest('[data-delete]');const leave=ev.target.closest('[data-leave]');if(open){closeMobileMenu();openEvent(open.dataset.open);}if(del)deleteEvent(del.dataset.delete);if(leave)leaveEvent(leave.dataset.leave)});
 $('scheduleRows').addEventListener('click',async ev=>{
   const btn=ev.target.closest('[data-remove-session]');
-  if(!btn||currentRole!=='admin'||!activeEventId)return;
+  if(!btn||!activeEventId)return;
   const result=await apiRequest('/api/v1/events/'+encodeURIComponent(activeEventId)+
     '/activities/'+encodeURIComponent(btn.dataset.removeSession),{method:'DELETE'});
   if(!result.ok){showToast(result.message||'The session could not be removed.');return;}
@@ -247,14 +250,13 @@ $('eventForm').addEventListener('submit',async event=>{
   if(createdId)openEvent(createdId);
   showToast('Event created and saved to the database.');
 });
-$('searchInput').addEventListener('input',renderHome);$('dateFilter').addEventListener('change',renderHome);$('roleSelect').addEventListener('change',e=>{setRole(e.target.value);showToast(e.target.value==='admin'?'Admin tools enabled.':'User view enabled.');});$('backHome').addEventListener('click',goHome);
+$('searchInput').addEventListener('input',renderHome);$('dateFilter').addEventListener('change',renderHome);$('backHome').addEventListener('click',goHome);
 // Mobile navigation: a dedicated menu is shown on phone-sized screens.
 function closeMobileMenu(){const menu=$('mobileMenu');const toggle=$('mobileMenuToggle');if(!menu||!toggle)return;menu.classList.add('hidden');toggle.setAttribute('aria-expanded','false');toggle.setAttribute('aria-label','Open menu');}
 function toggleMobileMenu(){const menu=$('mobileMenu');const toggle=$('mobileMenuToggle');const willOpen=menu.classList.contains('hidden');menu.classList.toggle('hidden',!willOpen);toggle.setAttribute('aria-expanded',String(willOpen));toggle.setAttribute('aria-label',willOpen?'Close menu':'Open menu');}
 $('mobileMenuToggle').addEventListener('click',toggleMobileMenu);
 $('mobileMenuClose').addEventListener('click',closeMobileMenu);
 $('mobileMenu').addEventListener('click',event=>{const action=event.target.closest('[data-mobile-action]')?.dataset.mobileAction;if(!action)return;closeMobileMenu();if(action==='home'){goHome();$('eventsSectionAnchor')?.scrollIntoView({behavior:'smooth',block:'start'});}if(action==='join')showJoinModal();if(action==='create')showModal();if(action==='account')showAuth('choice');});
-$('mobileRoleSelect').addEventListener('change',event=>{setRole(event.target.value);closeMobileMenu();showToast(event.target.value==='admin'?'Admin tools enabled.':'User view enabled.');});
 document.addEventListener('click',event=>{const menu=$('mobileMenu');const toggle=$('mobileMenuToggle');if(!menu.classList.contains('hidden')&&!menu.contains(event.target)&&!toggle.contains(event.target))closeMobileMenu();});
 document.addEventListener('keydown',event=>{if(event.key==='Escape'){closeMobileMenu();closeJoinModal();closeModal();}});$('brandHome').addEventListener('click',e=>{e.preventDefault();goHome()});$('copyLinkBtn').addEventListener('click',async()=>{const url=location.href.split('#')[0]+'#'+activeEventId;try{await navigator.clipboard.writeText(url);showToast('Event link copied.')}catch{showToast('Copy is unavailable in this browser.')}});
 $('leaveEventBtn').addEventListener('click',()=>{if(activeEventId)leaveEvent(activeEventId)});
@@ -371,7 +373,9 @@ renderDetail=function(){
   originalRenderDetail();
   const old=$('adminGear');
   if(old)old.remove();
-  if(currentRole==='admin'&&activeEventId){
+  const current=events.find(x=>x.id===activeEventId);
+  // The creator and every admin they added may edit the event; a plain viewer may not.
+  if(current?.canEdit&&activeEventId){
     const heading=$('detailTitle').parentElement;
     const gear=document.createElement('button');
     gear.className='gear-button';gear.id='adminGear';gear.type='button';gear.title='Edit event';gear.setAttribute('aria-label','Edit event');gear.textContent='⚙';
@@ -393,7 +397,7 @@ function openPersonModal(name,role){
   $('personModal').classList.remove('hidden');
 }
 function closePersonModal(){$('personModal').classList.add('hidden');}
-document.querySelector('.team-grid').addEventListener('click',event=>{
+document.querySelector('#detailView').addEventListener('click',event=>{
   const add=event.target.closest('[data-team-add]');
   if(add){openTeamPicker(add.dataset.teamAdd);return;}
   const remove=event.target.closest('[data-remove-member]');
@@ -873,6 +877,5 @@ window.addEventListener('hashchange', () => { openEventFromLink(); });
 
 syncAccountButtonLabel();
 renderHome();
-setRole('user');
 bootstrapAuth().then(() => loadEvents().then(openEventFromLink));
 startTokenKeepAlive();

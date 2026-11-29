@@ -6,6 +6,8 @@ import java.util.List;
 /**
  * Read model for one event. `owner` means the caller created the event, `joined`
  * means the event is in the caller's list. A creator is always joined too.
+ * `canEdit` means the caller may change the event and its schedule, which is true
+ * for the creator and for every account the creator added as a host.
  */
 public record EventResponseDTO(
         long id,
@@ -15,7 +17,8 @@ public record EventResponseDTO(
         List<ActivityResponseDTO> activities,
         List<PersonResponseDTO> people,
         boolean owner,
-        boolean joined) {
+        boolean joined,
+        boolean canEdit) {
 
     public record ActivityResponseDTO(
             long id,

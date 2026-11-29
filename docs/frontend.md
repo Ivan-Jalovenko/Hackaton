@@ -92,17 +92,22 @@ for everybody is therefore limited to the creator, and so is every team change.
 keeps the `Host` role. A creator cannot merely leave their own event, because that would
 orphan it; they delete it instead.
 
-The response marks `owner` (the caller created the event) and `joined` (the event is in the
-caller's list), which the frontend uses to pick between the remove and delete actions.
-Each entry in `people` carries `id`, `name`, `email`, `role` and `creator`; the email is
-only filled in for the creator, the only account that manages the team.
+The response marks `owner` (the caller created the event), `joined` (the event is in the
+caller's list) and `canEdit`. `canEdit` is true for the creator and for any member whose
+`role` is `Host`, so an event admin the creator adds can edit the event, while a viewer who
+only added the event to their list cannot. The frontend uses `owner` to pick between the
+remove and delete actions and to show the team `+` buttons, and `canEdit` to show the gear,
+the schedule ACTION column and the session delete buttons. Each entry in `people` carries
+`id`, `name`, `email`, `role` and `creator`; the email is only filled in when `canEdit`,
+because only event admins need the addresses.
 
 ### Event team
 
-The detail page shows three team cards: Hosts, Coordinators and Participants. In Admin
-mode the creator sees a `+` button on each card. It opens a picker that searches the
-`users` table by name or email (at least two characters, at most eight hits, the caller
-excluded) and offers to add the account or move an existing member to the selected role.
+The detail page shows an `EVENT ADMINS` row holding the hosts (the creator first) and two
+team cards, Coordinators and Participants. The creator sees a `+` button in the admins row
+and on each card. It opens a picker that searches the `users` table by name or email (at
+least two characters, at most eight hits, the caller excluded) and offers to add the
+account or move an existing member to the selected role.
 Picking a person writes the `participants` row with that role, so a participant can be
 promoted to coordinator or host and demoted again. The small `x` under an avatar removes
 that single membership; the event and its other members stay.
@@ -154,12 +159,13 @@ plain static files.
 ## Included
 
 - Event discovery cards loaded from the API, search and date filter
-- Event detail page with the schedule table and three team cards (hosts, coordinators
-  and participants) whose avatars open a profile dialog
-- Event team management: in Admin mode the creator searches the accounts in the
+- Event detail page with the schedule table, an event admins row and two team cards
+  (coordinators and participants) whose avatars open a profile dialog
+- Event team management: the creator searches the accounts in the
   database and adds them as host, coordinator or participant, moves them between
   those roles, or removes them from the event
-- Creating events from the toolbar button, plus host editing of details and sessions
+- Creating events from the toolbar button, plus editing of details and sessions by the
+  creator and the hosts they add
 - Any number of schedule sessions per event: the host editor lists the existing ones and
   queues as many new rows as needed in a single save. Ticking **Remove** next to an
   existing session deletes just that activity; the event itself stays.

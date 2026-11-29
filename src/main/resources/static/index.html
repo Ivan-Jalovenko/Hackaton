@@ -16,7 +16,6 @@
       <a class="brand" href="#" id="brandHome" aria-label="Gather home"><span class="brand-mark">g</span><span>gather<span class="brand-dot">.</span></span></a>
       <div class="topbar-right">
         <span class="live-label"><i></i> EVENT SPACE</span>
-        <label class="role-switch">View <select id="roleSelect" aria-label="Choose view"><option value="user">User</option><option value="admin">Admin</option></select></label>
         <button class="header-account-link" id="accountButton" type="button" title="Open your Gather account" aria-label="Log in or open account">Login</button>
         <button class="mobile-menu-toggle" id="mobileMenuToggle" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobileMenu">
           <span></span><span></span><span></span>
@@ -32,9 +31,8 @@
       <button class="mobile-menu-item" type="button" data-mobile-action="home"><span class="mobile-menu-icon">⌂</span><span><strong>Explore events</strong><small>Find and open an event</small></span><span class="mobile-menu-arrow">→</span></button>
       <button class="mobile-menu-item" type="button" data-mobile-action="join"><span class="mobile-menu-icon">⌗</span><span><strong>Add event by ID</strong><small>Add an event somebody shared</small></span><span class="mobile-menu-arrow">→</span></button>
       <button class="mobile-menu-item" type="button" data-mobile-action="create"><span class="mobile-menu-icon">＋</span><span><strong>Create an event</strong><small>Start your own event page</small></span><span class="mobile-menu-arrow">→</span></button>
-      <button class="mobile-menu-item" type="button" data-mobile-action="account"><span class="mobile-menu-icon">♙</span><span><strong>Login / Sign up</strong><small>Access your Gather account</small></span><span class="mobile-menu-arrow">→</span></button>
+      <button class="mobile-menu-item mobile-menu-item-plain" type="button" data-mobile-action="account"><span><strong>Login / Sign up</strong><small>Access your Gather account</small></span><span class="mobile-menu-arrow">→</span></button>
       <div class="mobile-menu-divider"></div>
-      <label class="mobile-role-switch"><span><strong>View mode</strong><small>Choose participant or organiser view</small></span><select id="mobileRoleSelect" aria-label="Choose mobile view"><option value="user">User</option><option value="admin">Admin</option></select></label>
       <a class="mobile-menu-help" href="mailto:hello@gather.events">Need help? Contact the Gather team ↗</a>
     </nav>
 
@@ -67,6 +65,13 @@
           <button class="copy-event-link" id="copyLinkBtn" type="button">↗ &nbsp; Copy event link</button>
           <button class="remove-membership-link hidden" id="leaveEventBtn" type="button">− &nbsp; Remove from my list</button>
           <button class="delete-event-link hidden" id="deleteEventBtn" type="button">✕ &nbsp; Delete event forever</button>
+          <div class="admin-row" id="adminRow">
+            <div class="admin-row-head">
+              <span class="eyebrow"><span class="eyebrow-line"></span> EVENT ADMINS</span>
+              <button type="button" class="team-add-button hidden" data-team-add="Host" aria-label="Add an event admin" title="Add an event admin">＋</button>
+            </div>
+            <div id="hostList" class="people-list" data-team-list="Host" aria-label="Event admins"></div>
+          </div>
         </section>
 
         <div class="detail-layout">
@@ -81,20 +86,11 @@
                   <thead><tr><th scope="col">ACTIVITY</th><th scope="col">DATE</th><th scope="col">TIME</th><th scope="col">ROOM</th><th scope="col" class="admin-table-col">ACTION</th></tr></thead>
                   <tbody id="scheduleRows"></tbody>
                 </table>
-                <div id="emptySchedule" class="empty-state hidden">No sessions yet. Add the first session in Admin mode.</div>
+                <div id="emptySchedule" class="empty-state hidden">No sessions yet for this event.</div>
               </div>
             </section>
 
             <div class="team-grid">
-              <section class="team-card" aria-labelledby="hostsTitle">
-                <div class="team-card-head">
-                  <div class="eyebrow">THE PEOPLE BEHIND THE EVENT</div>
-                  <button type="button" class="team-add-button hidden" data-team-add="Host" aria-label="Add a host" title="Add a host">＋</button>
-                </div>
-                <h2 id="hostsTitle">Hosts</h2>
-                <p class="team-hint">Tap a profile to see who is hosting.</p>
-                <div id="hostList" class="people-list" data-team-list="Host" aria-label="Event hosts"></div>
-              </section>
               <section class="team-card" aria-labelledby="coordinatorsTitle">
                 <div class="team-card-head">
                   <div class="eyebrow">EVENT ORGANISATION</div>
