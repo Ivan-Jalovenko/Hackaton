@@ -30,7 +30,6 @@ function mapApiEvent(api){
     id:String(api.id),
     name:api.name||'Untitled event',
     description:api.description||'',
-    help:api.helpContact||'',
     owner:Boolean(api.owner),
     joined:Boolean(api.joined),
     venue:first?.location||'To be announced',
@@ -97,8 +96,6 @@ function renderDetail(){
   $('detailDate').textContent=formatDate(e.date,{weekday:'long',day:'numeric',month:'long',year:'numeric'});
   $('detailTime').textContent=e.time||'To be announced';
   $('detailVenue').textContent=e.venue||'Venue to be announced';
-  $('helpLink').href='mailto:'+(e.help||'hello@gather.events');
-  $('helpLink').textContent=(e.help||'hello@gather.events')+' ↗';
 
   const leaveBtn=$('leaveEventBtn');const deleteBtn=$('deleteEventBtn');
   leaveBtn.classList.toggle('hidden',!e.joined||e.owner);
